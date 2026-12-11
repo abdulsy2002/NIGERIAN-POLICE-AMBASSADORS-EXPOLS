@@ -58,6 +58,10 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
+    if (user.memberStatus !== 'ACTIVE') {
+      throw new UnauthorizedException(this.getMemberStatusMessage(user.memberStatus));
+    }
+
     const isAdminRole = ['SUPER_ADMIN', 'NATIONAL_ADMIN', 'STATE_ADMIN'].includes(user.role);
     if (!isAdminRole && !user.isApproved) {
       throw new UnauthorizedException('Your account is pending admin approval. Please wait for confirmation.');
@@ -73,6 +77,9 @@ export class AuthService {
     if (!user || !adminRoles.includes(user.role) || !(await argon2.verify(user.passwordHash, dto.password))) {
       throw new UnauthorizedException('Invalid admin email or password');
     }
+    if (user.memberStatus !== 'ACTIVE') {
+      throw new UnauthorizedException(this.getMemberStatusMessage(user.memberStatus));
+    }
 
     return this.issueTokens(user.id, user.email, user.role, user.stateBaseCode, user.stateBaseName);
   }
@@ -82,6 +89,13 @@ export class AuthService {
     const session = await this.prisma.refreshSession.findUnique({ where: { tokenHash }, include: { user: true } });
     if (!session || session.revokedAt || session.expiresAt <= new Date()) {
       throw new UnauthorizedException('Invalid or expired refresh token');
+    }
+    if (session.user.memberStatus !== 'ACTIVE') {
+      await this.prisma.refreshSession.updateMany({
+        where: { userId: session.userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      throw new UnauthorizedException(this.getMemberStatusMessage(session.user.memberStatus));
     }
 
     await this.prisma.refreshSession.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
@@ -94,6 +108,16 @@ export class AuthService {
       data: { revokedAt: new Date() },
     });
     return { success: true };
+  }
+
+  private getMemberStatusMessage(status: string) {
+    if (status === 'SUSPENDED') {
+      return 'Your account has been suspended. Please contact an administrator.';
+    }
+    if (status === 'DELETED') {
+      return 'Your account has been deleted. Please contact an administrator if you believe this is an error.';
+    }
+    return 'Your account is not active. Please contact an administrator.';
   }
 
   async getProfile(userId: string) {
@@ -110,11 +134,15 @@ export class AuthService {
         passportPhoto: alumniProfile.passportPhoto,
         schoolAttended: alumniProfile.schoolAttended,
         occupation: alumniProfile.currentOccupation,
+        identityNumber: alumniProfile.identityNumber,
+        isVerified: alumniProfile.isVerified || user.isApproved,
       }),
       ...(ambassadorProfile && {
         residentialAddress: ambassadorProfile.residentialAddress,
         passportPhoto: ambassadorProfile.passportPhoto,
         occupation: ambassadorProfile.occupation,
+        identityNumber: ambassadorProfile.identityNumber,
+        isApproved: ambassadorProfile.isApproved || user.isApproved,
       }),
       userType: user.role.toLowerCase(),
     };

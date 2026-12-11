@@ -25,8 +25,10 @@ export class AdminController {
     @Query('stateBaseCode') stateBaseCode?: string,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
+    @Query('search') search?: string,
+    @Query('status') status?: string,
   ) {
-    return this.adminService.getAlumni(request.user, stateBaseCode, getPagination(page, pageSize));
+    return this.adminService.getAlumni(request.user, stateBaseCode, getPagination(page, pageSize), search, status);
   }
 
   @Get('ambassadors')
@@ -35,8 +37,10 @@ export class AdminController {
     @Query('stateBaseCode') stateBaseCode?: string,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
+    @Query('search') search?: string,
+    @Query('status') status?: string,
   ) {
-    return this.adminService.getAmbassadors(request.user, stateBaseCode, getPagination(page, pageSize));
+    return this.adminService.getAmbassadors(request.user, stateBaseCode, getPagination(page, pageSize), search, status);
   }
 
   @Get('reunion-registrations')
@@ -92,6 +96,15 @@ export class AdminController {
     return this.adminService.processProfileUpdateRequest(id, body.action, request.user);
   }
 
+  @Patch('members/:id/status')
+  updateMemberStatus(
+    @Param('id') id: string,
+    @Body() body: { status: string },
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.adminService.updateMemberStatus(id, body.status, request.user);
+  }
+
   @Delete('alumni/:id')
   deleteAlumni(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
     return this.adminService.deleteAlumni(id, request.user);
@@ -134,7 +147,16 @@ export class AdminController {
 
   @Post('admins')
   @UseGuards(SuperAdminGuard)
-  createAdmin(@Body() body: { fullName: string; email: string; password: string; role: 'NATIONAL_ADMIN' | 'STATE_ADMIN'; stateBase?: string; stateBaseCode?: string; stateBaseName?: string }, @Req() request: AuthenticatedRequest) {
+  createAdmin(@Body() body: {
+    fullName?: string;
+    email: string;
+    password?: string;
+    role: string;
+    stateBase?: string;
+    stateBaseCode?: string;
+    stateBaseName?: string;
+    upgradeExisting?: boolean;
+  }, @Req() request: AuthenticatedRequest) {
     return this.adminService.createAdmin(body, request.user);
   }
 

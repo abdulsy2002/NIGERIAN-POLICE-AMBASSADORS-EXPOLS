@@ -189,6 +189,77 @@ export async function getAdminSession() {
   };
 }
 
+async function boardManagementFetch(path: string, method = 'GET', body?: Record<string, unknown>) {
+  try {
+    const token = await getAdminToken();
+    if (!token) return { success: false, message: 'Unauthorized' };
+    const response = await fetch(
+      `${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/admin/board-management${path}`,
+      {
+        method,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(body ? { 'Content-Type': 'application/json' } : {}),
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+        cache: 'no-store',
+      },
+    );
+    const result = await response.json();
+    return response.ok
+      ? { success: true, data: result }
+      : { success: false, message: result.message || 'Board management request failed.' };
+  } catch (error: any) {
+    return { success: false, message: error.message || 'Board management request failed.' };
+  }
+}
+
+export async function getBoardManagementData() {
+  return boardManagementFetch('');
+}
+
+export async function searchBoardMembers(search: string) {
+  return boardManagementFetch(`/members?search=${encodeURIComponent(search)}`);
+}
+
+export async function saveBoardOffice(
+  input: { name: string; code: string; category: string; description?: string },
+  id?: string,
+) {
+  return boardManagementFetch(id ? `/offices/${encodeURIComponent(id)}` : '/offices', id ? 'PUT' : 'POST', input);
+}
+
+export async function deleteBoardOffice(id: string) {
+  return boardManagementFetch(`/offices/${encodeURIComponent(id)}`, 'DELETE');
+}
+
+export async function saveBoardRole(
+  input: { name: string; code: string; description?: string; permissionNames: string[] },
+  id?: string,
+) {
+  return boardManagementFetch(id ? `/roles/${encodeURIComponent(id)}` : '/roles', id ? 'PUT' : 'POST', input);
+}
+
+export async function deleteBoardRole(id: string) {
+  return boardManagementFetch(`/roles/${encodeURIComponent(id)}`, 'DELETE');
+}
+
+export async function createBoardAppointment(input: {
+  userId: string;
+  officeId: string;
+  roleId: string;
+  startDate: string;
+  endDate?: string;
+  scopeType: string;
+  stateBaseCode?: string;
+}) {
+  return boardManagementFetch('/appointments', 'POST', input);
+}
+
+export async function updateBoardAppointmentStatus(id: string, status: 'ACTIVE' | 'SUSPENDED' | 'REVOKED') {
+  return boardManagementFetch(`/appointments/${encodeURIComponent(id)}/status`, 'PATCH', { status });
+}
+
 export async function getAdminSummary() {
   try {
     const token = await getAdminToken();
@@ -212,6 +283,8 @@ export async function getAdminData(
   resource?: 'alumni' | 'ambassadors' | 'reunions' | 'messages',
   page = 1,
   pageSize = 25,
+  search?: string,
+  status?: string,
 ) {
   try {
     const token = await getAdminToken();
@@ -220,6 +293,8 @@ export async function getAdminData(
     const nestApi = process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100';
     const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
     if (stateBaseCode) query.set('stateBaseCode', stateBaseCode);
+    if (search?.trim()) query.set('search', search.trim());
+    if (status && status !== 'all') query.set('status', status);
     const nestHeaders = { Authorization: `Bearer ${token}` };
     if (resource) {
       const endpoints = {
@@ -433,6 +508,26 @@ export async function deleteRecord(recordId: string, recordType: string, adminEm
     return { success: true, message: result.message || 'Record deleted successfully.' };
   } catch (error: any) {
     return { success: false, message: error.message };
+  }
+}
+
+export async function updateMemberStatus(memberId: string, status: 'ACTIVE' | 'SUSPENDED' | 'DELETED') {
+  try {
+    const token = await getAdminToken();
+    if (!token) return { success: false, message: 'Unauthorized' };
+    const nestApi = process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100';
+    const response = await fetch(`${nestApi}/admin/members/${encodeURIComponent(memberId)}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ status }),
+      cache: 'no-store',
+    });
+    const result = await response.json();
+    return response.ok
+      ? { success: true, message: result.message || 'Member status updated.' }
+      : { success: false, message: result.message || 'Unable to update member status.' };
+  } catch (error: any) {
+    return { success: false, message: error.message || 'Unable to update member status.' };
   }
 }
 
@@ -740,8 +835,15 @@ export async function addNewAdmin(formData: FormData) {
     if (!token) return { success: false, error: 'Unauthorized' };
     const body: Record<string, any> = {};
     formData.forEach((value, key) => { body[key] = value; });
+    if (typeof body.role === 'string') body.role = body.role.trim().toUpperCase();
+    body.upgradeExisting = body.upgradeExisting === 'true';
     const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/admin/admins`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body), cache: 'no-store' });
-    return await response.json();
+    const result = await response.json();
+    if (!response.ok) {
+      const message = Array.isArray(result.message) ? result.message.join(', ') : result.message;
+      return { success: false, error: message || result.error || 'Unable to create the administrator.' };
+    }
+    return result;
   } catch (error: any) {
     return { success: false, error: error.message };
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { loginAdmin } from '@/app/actions';
 import { useRouter } from 'next/navigation';
 import './login.css';
@@ -9,6 +9,13 @@ export default function AdminLoginPage() {
   const router = useRouter();
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('email') || url.searchParams.has('password')) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  }, []);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -57,13 +64,14 @@ export default function AdminLoginPage() {
           </div>
         )}
         
-        <form className="login-form" onSubmit={handleSubmit}>
+        <form className="login-form" method="post" onSubmit={handleSubmit}>
           <div className="form-group">
             <label>Email Address</label>
             <input 
               type="email" 
               name="email"
               placeholder="admin@example.com" 
+              autoComplete="username"
               required 
               suppressHydrationWarning
             />
@@ -75,6 +83,7 @@ export default function AdminLoginPage() {
               type="password" 
               name="password"
               placeholder="Enter your password" 
+              autoComplete="current-password"
               required 
               suppressHydrationWarning
             />

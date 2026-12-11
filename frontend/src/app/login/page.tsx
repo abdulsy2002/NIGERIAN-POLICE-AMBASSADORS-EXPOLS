@@ -3,7 +3,7 @@
 import '../login/login.css';
 import Link from 'next/link';
 import { Suspense } from 'react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { loginUser } from '@/app/actions';
 
@@ -13,8 +13,22 @@ function LoginForm() {
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  // 👇 FIXED: Changed from '/profile' to '/dashboard'
-  const redirectUrl = searchParams.get('redirect') || '/dashboard';
+  const requestedRedirect = searchParams.get('redirect');
+  const redirectUrl = requestedRedirect?.startsWith('/') && !requestedRedirect.startsWith('//')
+    ? requestedRedirect
+    : '/dashboard';
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('email') || url.searchParams.has('password')) {
+      const safeRedirect = url.searchParams.get('redirect');
+      const nextUrl = new URL(window.location.pathname, window.location.origin);
+      if (safeRedirect?.startsWith('/') && !safeRedirect.startsWith('//')) {
+        nextUrl.searchParams.set('redirect', safeRedirect);
+      }
+      window.history.replaceState(null, '', `${nextUrl.pathname}${nextUrl.search}`);
+    }
+  }, []);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -60,14 +74,16 @@ function LoginForm() {
             </div>
           )}
           
-          <form className="login-form" onSubmit={handleSubmit}>
+          <form className="login-form" method="post" onSubmit={handleSubmit}>
             <div className="form-group">
               <label>Email Address</label>
               <input 
                 type="email" 
                 name="email"
                 placeholder="your.email@example.com" 
+                autoComplete="username"
                 required 
+                suppressHydrationWarning
               />
             </div>
             
@@ -77,7 +93,9 @@ function LoginForm() {
                 type="password" 
                 name="password"
                 placeholder="Enter your password" 
+                autoComplete="current-password"
                 required 
+                suppressHydrationWarning
               />
               
               <Link href="/forgot-password" className="forgot-password-link">
@@ -85,7 +103,7 @@ function LoginForm() {
           </Link>
             </div>
             
-            <button type="submit" className="login-btn" disabled={isLoading}>
+            <button type="submit" className="login-btn" disabled={isLoading} suppressHydrationWarning>
               {isLoading ? 'Logging in...' : 'Login'}
             </button>
           </form>

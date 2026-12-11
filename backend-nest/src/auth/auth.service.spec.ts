@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, UnauthorizedException } from '@nestjs/common';
+import * as argon2 from 'argon2';
 jest.mock('@nestjs/jwt', () => ({ JwtService: class {} }));
 import { AuthService } from './auth.service';
 
@@ -8,6 +9,7 @@ const user = {
   passwordHash: 'argon2-hash',
   fullName: 'Test Member',
   role: 'ALUMNI',
+  memberStatus: 'ACTIVE',
 };
 
 describe('AuthService', () => {
@@ -28,6 +30,7 @@ describe('AuthService', () => {
   let service: AuthService;
 
   beforeEach(() => {
+    jest.restoreAllMocks();
     jest.clearAllMocks();
     service = new AuthService(prisma, jwtService, mail);
     jwtService.signAsync.mockResolvedValue('access-token');
@@ -90,6 +93,61 @@ describe('AuthService', () => {
       .rejects.toBeInstanceOf(UnauthorizedException);
   });
 
+  it('returns approved alumni verification and membership identity data in the profile response', async () => {
+    prisma.user.findUnique.mockResolvedValue({
+      ...user,
+      isApproved: true,
+      alumniProfile: {
+        residentialAddress: 'Kano',
+        passportPhoto: null,
+        schoolAttended: 'EX-POLS',
+        currentOccupation: 'Engineer',
+        identityNumber: 'NPAE/KANO/2026/0001',
+        isVerified: true,
+      },
+      ambassadorProfile: null,
+    });
+
+    await expect(service.getProfile('user-1')).resolves.toEqual(expect.objectContaining({
+      isApproved: true,
+      isVerified: true,
+      identityNumber: 'NPAE/KANO/2026/0001',
+      userType: 'alumni',
+    }));
+  });
+
+  it('uses the approved account state when the profile approval flag is stale', async () => {
+    prisma.user.findUnique.mockResolvedValue({
+      ...user,
+      isApproved: true,
+      alumniProfile: {
+        residentialAddress: null,
+        passportPhoto: null,
+        schoolAttended: null,
+        currentOccupation: null,
+        identityNumber: 'NPAE/KANO/2026/0002',
+        isVerified: false,
+      },
+      ambassadorProfile: null,
+    });
+
+    await expect(service.getProfile('user-1')).resolves.toEqual(expect.objectContaining({
+      isVerified: true,
+      identityNumber: 'NPAE/KANO/2026/0002',
+    }));
+  });
+
+  it('rejects suspended members at login with a clear status message', async () => {
+    prisma.user.findUnique.mockResolvedValue({
+      ...user,
+      passwordHash: await argon2.hash('password123'),
+      memberStatus: 'SUSPENDED',
+    });
+
+    await expect(service.login({ email: user.email, password: 'password123' }))
+      .rejects.toThrow('Your account has been suspended');
+  });
+
   it('rotates a valid refresh session', async () => {
     prisma.refreshSession.findUnique.mockResolvedValue({
       id: 'session-1',
@@ -97,7 +155,6 @@ describe('AuthService', () => {
       expiresAt: new Date(Date.now() + 60_000),
       user,
     });
-
     const result = await service.refresh({ refreshToken: 'refresh-token-value-1234567890' });
 
     expect(result.success).toBe(true);
@@ -106,6 +163,24 @@ describe('AuthService', () => {
       data: { revokedAt: expect.any(Date) },
     });
     expect(prisma.refreshSession.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('revokes refresh sessions for suspended members', async () => {
+    prisma.refreshSession.findUnique.mockResolvedValue({
+      id: 'session-1',
+      userId: user.id,
+      revokedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
+      user: { ...user, memberStatus: 'SUSPENDED' },
+    });
+
+    await expect(service.refresh({ refreshToken: 'refresh-token-value-1234567890' }))
+      .rejects.toThrow('Your account has been suspended');
+    expect(prisma.refreshSession.updateMany).toHaveBeenCalledWith({
+      where: { userId: user.id, revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+    expect(prisma.refreshSession.update).not.toHaveBeenCalled();
   });
 
   it('revokes a refresh session on logout', async () => {

@@ -15,7 +15,8 @@ import {
   getPaymentSettings,
   updatePaymentSettings,
   getAdminProfileRequests,
-  processAdminProfileRequest
+  processAdminProfileRequest,
+  updateMemberStatus
 } from '@/app/actions';
 import Link from 'next/link';
 import IDCard from '@/components/IDCard';
@@ -28,7 +29,8 @@ import BoardMemberIDCard from '@/components/BoardMemberIDCars';
 import { STATE_BASE_OPTIONS } from '@/lib/stateBaseCodes';
 import { getUploadError, MEMBER_IMAGE_TYPES } from '@/lib/upload-validation';
 
-type ActiveTab = 'overview' | 'alumni' | 'ambassadors' | 'reunion' | 'messages' | 'broadcast' | 'gallery' | 'leadership' | 'reunion-settings' | 'audit-logs' | 'manage-admins' | 'support' | 'payments' | 'payment-settings' | 'profile-requests';
+type ActiveTab = 'overview' | 'alumni' | 'ambassadors' | 'reunion' | 'messages' | 'broadcast' | 'gallery' | 'leadership' | 'reunion-settings' | 'audit-logs' | 'manage-admins' | 'board-management' | 'support' | 'payments' | 'payment-settings' | 'profile-requests';
+type MemberStatus = 'ACTIVE' | 'SUSPENDED' | 'DELETED';
 
 function normalizeToCardProps(member: any, type: 'alumni' | 'ambassador'): any {
   let chapter = 'NAT';
@@ -48,6 +50,62 @@ function normalizeToCardProps(member: any, type: 'alumni' | 'ambassador'): any {
     stateChapter: chapter,
     schoolOrOrg: member.schoolAttended || member.organization || 'NPAE',
   };
+}
+
+function MemberStatusControl({
+  memberId,
+  status,
+  onSave,
+}: {
+  memberId: string;
+  status: MemberStatus;
+  onSave: (memberId: string, status: MemberStatus) => Promise<boolean>;
+}) {
+  const [nextStatus, setNextStatus] = useState<MemberStatus>(status || 'ACTIVE');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => setNextStatus(status || 'ACTIVE'), [status]);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      await onSave(memberId, nextStatus);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const badgeColors = {
+    ACTIVE: { background: '#d1fae5', color: '#065f46' },
+    SUSPENDED: { background: '#fef3c7', color: '#92400e' },
+    DELETED: { background: '#fee2e2', color: '#991b1b' },
+  }[status || 'ACTIVE'];
+
+  return (
+    <div style={{ display: 'grid', gap: '6px', minWidth: '130px' }}>
+      <span style={{ ...badgeColors, padding: '4px 8px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: 700, textAlign: 'center' }}>
+        {status || 'ACTIVE'}
+      </span>
+      <select
+        aria-label="Change member account status"
+        value={nextStatus}
+        onChange={(event) => setNextStatus(event.target.value as MemberStatus)}
+        style={{ padding: '6px', border: '1px solid #d1d5db', borderRadius: '6px' }}
+      >
+        <option value="ACTIVE">Active</option>
+        <option value="SUSPENDED">Suspend</option>
+        <option value="DELETED">Delete (recoverable)</option>
+      </select>
+      <button
+        type="button"
+        className="btn btn-small"
+        disabled={saving || nextStatus === (status || 'ACTIVE')}
+        onClick={() => void save()}
+      >
+        {saving ? 'Saving…' : 'Update status'}
+      </button>
+    </div>
+  );
 }
 
 export default function AdminDashboard() {
@@ -77,6 +135,8 @@ export default function AdminDashboard() {
   const [auditError, setAuditError] = useState('');
 
   const [selectedBaseFilter, setSelectedBaseFilter] = useState<string>('all');
+  const [memberSearch, setMemberSearch] = useState('');
+  const [memberStatusFilter, setMemberStatusFilter] = useState('all');
   const [featureScopeCode, setFeatureScopeCode] = useState<string>('ALL');
 
   const [broadcasts, setBroadcasts] = useState<any[]>([]);
@@ -125,6 +185,7 @@ export default function AdminDashboard() {
   const [showAdminForm, setShowAdminForm] = useState(false);
   const [adminMessage, setAdminMessage] = useState('');
   const [adminLoading, setAdminLoading] = useState(false);
+  const [adminAccountMode, setAdminAccountMode] = useState<'new' | 'existing'>('new');
   const [adminFormData, setAdminFormData] = useState({
     fullName: '',
     email: '',
@@ -178,11 +239,13 @@ export default function AdminDashboard() {
     resource?: 'alumni' | 'ambassadors' | 'reunions' | 'messages',
     _force = false,
     page?: number,
+    search?: string,
+    status?: string,
   ) => {
     if (resource) setLoadingResource(resource);
     else setLoading(true);
     const requestedPage = page || (resource ? listPages[resource] || 1 : 1);
-    const result: any = await getAdminData(scopeCode, resource, requestedPage);
+    const result: any = await getAdminData(scopeCode, resource, requestedPage, 25, search, status);
     if (result && result.success) {
       if (resource) {
         setData((current: any) => ({
@@ -369,6 +432,10 @@ export default function AdminDashboard() {
             ? selectedBaseFilter === 'all' ? undefined : selectedBaseFilter
             : undefined,
         dataResource,
+        true,
+        1,
+        memberSearch,
+        memberStatusFilter,
       );
     }
     void loadTabData(tab);
@@ -380,7 +447,7 @@ export default function AdminDashboard() {
       const scopeCode = resource === 'alumni' || resource === 'ambassadors'
         ? selectedBaseFilter === 'all' ? undefined : selectedBaseFilter
         : featureScopeCode;
-      await fetchData(scopeCode, resource, true, page);
+      await fetchData(scopeCode, resource, true, page, memberSearch, memberStatusFilter);
       return;
     }
     if (resource === 'support') {
@@ -437,8 +504,30 @@ export default function AdminDashboard() {
         selectedBaseFilter === 'all' ? undefined : selectedBaseFilter,
         resource,
         true,
+        listPages[resource] || 1,
+        memberSearch,
+        memberStatusFilter,
       );
     }
+  };
+
+  const handleUpdateMemberStatus = async (memberId: string, status: MemberStatus, resource: 'alumni' | 'ambassadors') => {
+    const result = await updateMemberStatus(memberId, status);
+    if (!result.success) {
+      setAdminMessage(`Error: ${result.message || 'Unable to update member status.'}`);
+      return false;
+    }
+    setAdminMessage(result.message || 'Member status updated.');
+    setListPages((current) => ({ ...current, [resource]: 1 }));
+    await fetchData(
+      selectedBaseFilter === 'all' ? undefined : selectedBaseFilter,
+      resource,
+      true,
+      1,
+      memberSearch,
+      memberStatusFilter,
+    );
+    return true;
   };
 
   const handleProcessProfileRequest = async (requestId: string, action: 'approve' | 'reject') => {
@@ -583,6 +672,17 @@ export default function AdminDashboard() {
 
   const filteredAlumni = getFilteredData(data.alumni);
   const filteredAmbassadors = getFilteredData(data.ambassadors);
+  const searchMembers = (resource: 'alumni' | 'ambassadors', status = memberStatusFilter) => {
+    setListPages((current) => ({ ...current, [resource]: 1 }));
+    void fetchData(
+      selectedBaseFilter === 'all' ? undefined : selectedBaseFilter,
+      resource,
+      true,
+      1,
+      memberSearch,
+      status,
+    );
+  };
 
   if (!summary) {
     return (
@@ -655,8 +755,8 @@ export default function AdminDashboard() {
                 📊 {adminRole === 'STATE_ADMIN' ? 'State' : 'National'} Overview Statistics
               </h2>
               <div className="stats-grid">
-                <div className="stat-card purple"><span className="stat-icon">👥</span><span className="stat-number">{summary.alumni}</span><span className="stat-label">Alumni Registered</span></div>
-                <div className="stat-card pink"><span className="stat-icon">🌟</span><span className="stat-number">{summary.ambassadors}</span><span className="stat-label">Ambassadors</span></div>
+                <div className="stat-card purple"><span className="stat-icon">👥</span><span className="stat-number">{summary.alumni}</span><span className="stat-label">Active Alumni</span></div>
+                <div className="stat-card pink"><span className="stat-icon">🌟</span><span className="stat-number">{summary.ambassadors}</span><span className="stat-label">Active Ambassadors</span></div>
                 <div className="stat-card cyan"><span className="stat-icon">🎫</span><span className="stat-number">{summary.reunions}</span><span className="stat-label">Reunion Tickets</span></div>
                 <div className="stat-card green"><span className="stat-icon">✉️</span><span className="stat-number">{summary.messages}</span><span className="stat-label">Contact Messages</span></div>
               </div>
@@ -693,7 +793,7 @@ export default function AdminDashboard() {
             <div>
               <h2 className="section-title">👥 Alumni Registrations</h2>
 
-              <div style={{ marginBottom: '20px', display: 'flex', gap: '10px', alignItems: 'center' }}>
+              <div style={{ marginBottom: '20px', display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
                 <label style={{ fontWeight: 600, color: '#003366' }}>Filter by Base:</label>
                 <select
                   value={selectedBaseFilter}
@@ -701,7 +801,7 @@ export default function AdminDashboard() {
                     const code = e.target.value;
                     setSelectedBaseFilter(code);
                     setListPages((current) => ({ ...current, alumni: 1 }));
-                    void fetchData(code === 'all' ? undefined : code, 'alumni', true, 1);
+                    void fetchData(code === 'all' ? undefined : code, 'alumni', true, 1, memberSearch, memberStatusFilter);
                   }}
                   style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #d1d5db' }}
                 >
@@ -710,6 +810,34 @@ export default function AdminDashboard() {
                     <option key={base.code} value={base.code}>{base.name}</option>
                   ))}
                 </select>
+                <label htmlFor="alumni-search" style={{ fontWeight: 600, color: '#003366' }}>Search:</label>
+                <input
+                  id="alumni-search"
+                  type="search"
+                  value={memberSearch}
+                  onChange={(event) => setMemberSearch(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') searchMembers('alumni');
+                  }}
+                  placeholder="Name, email, phone, ID..."
+                  style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+                />
+                <label htmlFor="alumni-status-filter" style={{ fontWeight: 600, color: '#003366' }}>Account status:</label>
+                <select
+                  id="alumni-status-filter"
+                  value={memberStatusFilter}
+                  onChange={(event) => {
+                    setMemberStatusFilter(event.target.value);
+                    searchMembers('alumni', event.target.value);
+                  }}
+                  style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+                >
+                  <option value="all">All statuses</option>
+                  <option value="ACTIVE">Active</option>
+                  <option value="SUSPENDED">Suspended</option>
+                  <option value="DELETED">Deleted</option>
+                </select>
+                <button type="button" className="btn btn-small" onClick={() => searchMembers('alumni')}>Search members</button>
                 <span style={{ color: '#666', fontSize: '0.9rem' }}>
                   Showing {filteredAlumni.length} of {listPagination.alumni?.total ?? filteredAlumni.length} alumni
                 </span>
@@ -727,7 +855,8 @@ export default function AdminDashboard() {
                         <th>State Base</th>
                         <th>Grad Year</th>
                         <th>Identity Number</th>
-                        <th>Status</th>
+                        <th>Approval</th>
+                        <th>Account Status</th>
                         <th>Actions</th>
                       </tr>
                     </thead>
@@ -762,13 +891,17 @@ export default function AdminDashboard() {
                             </span>
                           </td>
                           <td>
+                            <MemberStatusControl
+                              memberId={alumni.id}
+                              status={alumni.memberStatus || 'ACTIVE'}
+                              onSave={(memberId, status) => handleUpdateMemberStatus(memberId, status, 'alumni')}
+                            />
+                          </td>
+                          <td>
                             <div className="action-buttons">
                               <button onClick={() => handleViewDetails(alumni, 'alumni')} className="btn btn-view btn-small">👁️ View</button>
                               <button onClick={() => handleViewIDCard(alumni, 'alumni')} className="btn btn-small" style={{ background: '#8b5cf6', color: 'white' }}>🎫 ID</button>
                               {!alumni.isVerified && <button onClick={() => handleApprove(alumni.id, 'alumni')} className="btn btn-approve btn-small">✓ Approve</button>}
-                              <ConfirmAction message="Archive this alumni record?" description="This action will move the record to the archive." onConfirm={() => handleDelete(alumni.id, 'alumni')}>
-                                <button className="btn btn-delete btn-small">🗑️</button>
-                              </ConfirmAction>
                             </div>
                           </td>
                         </tr>
@@ -785,7 +918,7 @@ export default function AdminDashboard() {
             <div>
               <h2 className="section-title">🌟 Ambassador Applications</h2>
 
-              <div style={{ marginBottom: '20px', display: 'flex', gap: '10px', alignItems: 'center' }}>
+              <div style={{ marginBottom: '20px', display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
                 <label style={{ fontWeight: 600, color: '#003366' }}>Filter by Base:</label>
                 <select
                   value={selectedBaseFilter}
@@ -793,7 +926,7 @@ export default function AdminDashboard() {
                     const code = e.target.value;
                     setSelectedBaseFilter(code);
                     setListPages((current) => ({ ...current, ambassadors: 1 }));
-                    void fetchData(code === 'all' ? undefined : code, 'ambassadors', true, 1);
+                    void fetchData(code === 'all' ? undefined : code, 'ambassadors', true, 1, memberSearch, memberStatusFilter);
                   }}
                   style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #d1d5db' }}
                 >
@@ -802,6 +935,34 @@ export default function AdminDashboard() {
                     <option key={base.code} value={base.code}>{base.name}</option>
                   ))}
                 </select>
+                <label htmlFor="ambassador-search" style={{ fontWeight: 600, color: '#003366' }}>Search:</label>
+                <input
+                  id="ambassador-search"
+                  type="search"
+                  value={memberSearch}
+                  onChange={(event) => setMemberSearch(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') searchMembers('ambassadors');
+                  }}
+                  placeholder="Name, email, phone, ID..."
+                  style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+                />
+                <label htmlFor="ambassador-status-filter" style={{ fontWeight: 600, color: '#003366' }}>Account status:</label>
+                <select
+                  id="ambassador-status-filter"
+                  value={memberStatusFilter}
+                  onChange={(event) => {
+                    setMemberStatusFilter(event.target.value);
+                    searchMembers('ambassadors', event.target.value);
+                  }}
+                  style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+                >
+                  <option value="all">All statuses</option>
+                  <option value="ACTIVE">Active</option>
+                  <option value="SUSPENDED">Suspended</option>
+                  <option value="DELETED">Deleted</option>
+                </select>
+                <button type="button" className="btn btn-small" onClick={() => searchMembers('ambassadors')}>Search members</button>
                 <span style={{ color: '#666', fontSize: '0.9rem' }}>
                   Showing {filteredAmbassadors.length} of {listPagination.ambassadors?.total ?? filteredAmbassadors.length} ambassadors
                 </span>
@@ -818,7 +979,8 @@ export default function AdminDashboard() {
                         <th>Occupation</th>
                         <th>State Base</th>
                         <th>Identity Number</th>
-                        <th>Status</th>
+                        <th>Approval</th>
+                        <th>Account Status</th>
                         <th>Actions</th>
                       </tr>
                     </thead>
@@ -850,13 +1012,17 @@ export default function AdminDashboard() {
                             </span>
                           </td>
                           <td>
+                            <MemberStatusControl
+                              memberId={amb.id}
+                              status={amb.memberStatus || 'ACTIVE'}
+                              onSave={(memberId, status) => handleUpdateMemberStatus(memberId, status, 'ambassadors')}
+                            />
+                          </td>
+                          <td>
                             <div className="action-buttons">
                               <button onClick={() => handleViewDetails(amb, 'ambassador')} className="btn btn-view btn-small">👁️ View</button>
                               <button onClick={() => handleViewIDCard(amb, 'ambassador')} className="btn btn-small" style={{ background: '#8b5cf6', color: 'white' }}>🎫 ID</button>
                               {!amb.isApproved && <button onClick={() => handleApprove(amb.id, 'ambassador')} className="btn btn-approve btn-small">✓ Approve</button>}
-                              <ConfirmAction message="Archive this ambassador record?" description="This action will move the record to the archive." onConfirm={() => handleDelete(amb.id, 'ambassador')}>
-                                <button className="btn btn-delete btn-small">🗑️</button>
-                              </ConfirmAction>
                             </div>
                           </td>
                         </tr>
@@ -913,10 +1079,14 @@ export default function AdminDashboard() {
                   setAdminLoading(true);
 
                   const form = new FormData();
-                  form.append('fullName', adminFormData.fullName);
                   form.append('email', adminFormData.email);
-                  form.append('password', adminFormData.password);
                   form.append('role', adminFormData.role);
+                  if (adminAccountMode === 'existing') {
+                    form.append('upgradeExisting', 'true');
+                  } else {
+                    form.append('fullName', adminFormData.fullName);
+                    form.append('password', adminFormData.password);
+                  }
                   if (adminFormData.stateBase) {
                     form.append('stateBase', adminFormData.stateBase);
                   }
@@ -926,6 +1096,7 @@ export default function AdminDashboard() {
                   if (result.success) {
                     setAdminMessage(`✅ ${result.message}`);
                     setShowAdminForm(false);
+                    setAdminAccountMode('new');
                     setAdminFormData({ fullName: '', email: '', password: '', role: 'STATE_ADMIN', stateBase: '' });
                     loadAdmins();
                   } else {
@@ -940,10 +1111,22 @@ export default function AdminDashboard() {
                   borderRadius: '12px',
                   marginBottom: '30px'
                 }}>
-                  <h3 style={{ color: '#003366', marginBottom: '20px' }}>Create New Admin Account</h3>
+                  <h3 style={{ color: '#003366', marginBottom: '20px' }}>Add Administrator</h3>
+
+                  <div style={{ marginBottom: 20 }}>
+                    <label style={{ display: 'block', marginBottom: '8px', fontWeight: 600 }}>Account</label>
+                    <select
+                      value={adminAccountMode}
+                      onChange={(e) => setAdminAccountMode(e.target.value as 'new' | 'existing')}
+                      style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }}
+                    >
+                      <option value="new">Create a new admin account</option>
+                      <option value="existing">Upgrade an existing approved member</option>
+                    </select>
+                  </div>
 
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '15px', marginBottom: '20px' }}>
-                    <div>
+                    {adminAccountMode === 'new' && <div>
                       <label style={{ display: 'block', marginBottom: '8px', fontWeight: 600 }}>Full Name *</label>
                       <input
                         type="text"
@@ -952,7 +1135,7 @@ export default function AdminDashboard() {
                         required
                         style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }}
                       />
-                    </div>
+                    </div>}
 
                     <div>
                       <label style={{ display: 'block', marginBottom: '8px', fontWeight: 600 }}>Email Address *</label>
@@ -965,7 +1148,7 @@ export default function AdminDashboard() {
                       />
                     </div>
 
-                    <div>
+                    {adminAccountMode === 'new' && <div>
                       <label style={{ display: 'block', marginBottom: '8px', fontWeight: 600 }}>Temporary Password *</label>
                       <input
                         type="password"
@@ -978,7 +1161,7 @@ export default function AdminDashboard() {
                       <p style={{ fontSize: '0.85rem', color: '#666', marginTop: '5px' }}>
                         The admin will be required to change this password on first login.
                       </p>
-                    </div>
+                    </div>}
 
                     <div>
                       <label style={{ display: 'block', marginBottom: '8px', fontWeight: 600 }}>Role *</label>
@@ -1011,6 +1194,10 @@ export default function AdminDashboard() {
                     )}
                   </div>
 
+                  {adminAccountMode === 'existing' && <p style={{ marginTop: -8, color: '#475569' }}>
+                    Enter the existing member email. The account must be active and approved; its current password is retained. The member role will become the selected administrator role.
+                  </p>}
+
                   <button
                     type="submit"
                     disabled={adminLoading}
@@ -1025,7 +1212,7 @@ export default function AdminDashboard() {
                       opacity: adminLoading ? 0.7 : 1
                     }}
                   >
-                    {adminLoading ? 'Creating...' : 'Create Admin'}
+                    {adminLoading ? 'Saving...' : adminAccountMode === 'existing' ? 'Upgrade Existing Member' : 'Create Admin'}
                   </button>
                 </form>
               )}
@@ -2322,7 +2509,8 @@ export default function AdminDashboard() {
                   <DetailViewer
                     title={viewDetails.isVerified ? '✅ Account Status' : '⏳ Account Status'}
                     items={[
-                      { label: 'Status', value: <span className={`status-badge ${viewDetails.isVerified ? 'verified' : 'pending'}`}>{viewDetails.isVerified ? '✓ Verified' : '⏳ Pending'}</span> },
+                      { label: 'Account status', value: viewDetails.memberStatus || 'ACTIVE' },
+                      { label: 'Verification', value: <span className={`status-badge ${viewDetails.isVerified ? 'verified' : 'pending'}`}>{viewDetails.isVerified ? '✓ Verified' : '⏳ Pending'}</span> },
                       { label: 'Identity Number', value: viewDetails.identityNumber, mono: true, hidden: !viewDetails.identityNumber },
                       { label: 'Registered', value: viewDetails.createdAt ? new Date(viewDetails.createdAt).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' }) : '—' },
                     ]}
@@ -2408,7 +2596,8 @@ export default function AdminDashboard() {
                   <DetailViewer
                     title={viewDetails.isApproved ? '✅ Account Status' : '⏳ Account Status'}
                     items={[
-                      { label: 'Status', value: <span className={`status-badge ${viewDetails.isApproved ? 'approved' : 'pending'}`}>{viewDetails.isApproved ? '✓ Approved' : '⏳ Pending'}</span> },
+                      { label: 'Account status', value: viewDetails.memberStatus || 'ACTIVE' },
+                      { label: 'Approval', value: <span className={`status-badge ${viewDetails.isApproved ? 'approved' : 'pending'}`}>{viewDetails.isApproved ? '✓ Approved' : '⏳ Pending'}</span> },
                       { label: 'Identity Number', value: viewDetails.identityNumber, mono: true, hidden: !viewDetails.identityNumber },
                       { label: 'Registered', value: viewDetails.createdAt ? new Date(viewDetails.createdAt).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' }) : '—' },
                     ]}

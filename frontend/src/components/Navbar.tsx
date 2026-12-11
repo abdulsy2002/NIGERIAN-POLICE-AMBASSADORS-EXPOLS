@@ -73,6 +73,7 @@ export default function Navbar() {
                 onClick={() => setDrawerOpen(true)}
                 aria-label="Open navigation menu"
                 style={{ display: 'flex', background: 'transparent', border: 'none', padding: 0 }}
+                suppressHydrationWarning
               >
                 <span className="hamburger"></span>
               </button>

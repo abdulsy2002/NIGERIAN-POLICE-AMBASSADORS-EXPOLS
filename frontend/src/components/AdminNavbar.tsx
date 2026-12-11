@@ -6,7 +6,7 @@ import { logoutAdmin } from '@/app/actions';
 import { SideDrawer } from '@/components/SideDrawer';
 import { Menu, LayoutDashboard } from 'lucide-react';
 
-type ActiveTab = 'overview' | 'alumni' | 'ambassadors' | 'reunion' | 'messages' | 'broadcast' | 'gallery' | 'leadership' | 'reunion-settings' | 'audit-logs' | 'manage-admins' | 'support' | 'payments' | 'payment-settings' | 'profile-requests';
+type ActiveTab = 'overview' | 'alumni' | 'ambassadors' | 'reunion' | 'messages' | 'broadcast' | 'gallery' | 'leadership' | 'reunion-settings' | 'audit-logs' | 'manage-admins' | 'board-management' | 'support' | 'payments' | 'payment-settings' | 'profile-requests';
 
 interface AdminNavbarProps {
   activeTab: ActiveTab;
@@ -116,11 +116,19 @@ export default function AdminNavbar({
           {adminRole !== 'STATE_ADMIN' && <button onClick={() => handleNavClick('audit-logs')} className={`admin-nav-btn ${activeTab === 'audit-logs' ? 'active' : ''}`} style={{ width: '100%', textAlign: 'left', justifyContent: 'flex-start' }}>
             🔒 Audit Logs
           </button>}
-          
+
+          {(adminRole === 'SUPER_ADMIN' || adminRole === 'STATE_ADMIN') && (
+            <Link href="/admin/board-management" onClick={() => setDrawerOpen(false)} className={`admin-nav-btn ${activeTab === 'board-management' ? 'active' : ''}`} style={{ width: '100%', textAlign: 'left', justifyContent: 'flex-start' }}>
+              🏛️ Board & Access
+            </Link>
+          )}
+
           {adminRole === 'SUPER_ADMIN' && (
-            <button onClick={() => handleNavClick('manage-admins')} className={`admin-nav-btn ${activeTab === 'manage-admins' ? 'active' : ''}`} style={{ width: '100%', textAlign: 'left', justifyContent: 'flex-start' }}>
-              👤 Manage Admins
-            </button>
+            <>
+              <button onClick={() => handleNavClick('manage-admins')} className={`admin-nav-btn ${activeTab === 'manage-admins' ? 'active' : ''}`} style={{ width: '100%', textAlign: 'left', justifyContent: 'flex-start' }}>
+                👤 Manage Admins
+              </button>
+            </>
           )}
           
           <button onClick={() => handleNavClick('support')} className={`admin-nav-btn ${activeTab === 'support' ? 'active' : ''}`} style={{ width: '100%', textAlign: 'left', justifyContent: 'flex-start' }}>

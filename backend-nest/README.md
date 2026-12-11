@@ -13,6 +13,10 @@ PORT=5100
 CORS_ORIGIN=http://localhost:3000
 ```
 
+The backend loads `backend-nest/.env` regardless of whether you start it from the backend folder or the repository root. Environment variables supplied by the shell or deployment environment take precedence.
+
+`npm run dev` sets `NODE_ENV=development`, so the API can start without Redis and use its bounded in-process rate-limit fallback. Staging and production must set `REDIS_URL`; the API will refuse to start without it.
+
 Install and run:
 
 ```powershell
@@ -35,6 +39,22 @@ npx prisma migrate deploy
 ```
 
 Do not use `prisma migrate reset` against the Neon database.
+
+## Board appointments and permissions
+
+The board RBAC migration adds editable offices, permission definitions, reusable roles, and dated appointments. An appointment can have national scope or a specific chapter scope. The seed command populates an initial office catalog and permission catalog plus a `NO_ACCESS` system role; it creates no users and grants no permissions.
+
+After applying migrations, run `npm run prisma:seed:rbac` from `backend-nest` to seed this catalog. `@RequirePermissions('members.read')` with `PermissionsGuard` enforces all declared permissions against the user's active, in-date appointments. The guard exposes only the matching appointment scopes on `request.boardAccessScopes`; endpoint handlers must apply those scopes to their data queries. The existing `SUPER_ADMIN` user role bypasses appointment grants.
+
+The board-management screen is available at `/admin/board-management` to `SUPER_ADMIN` and `STATE_ADMIN` accounts. Super Administrators manage the global office and permission-role catalogs and national or chapter appointments. Chapter administrators can only search members in their assigned base, assign preconfigured chapter-safe roles to members in that base, and manage appointments scoped to that same chapter; they cannot change offices, roles, permissions, or national appointments. The API enforces these limits independently of the UI. Every mutation is audit logged. Office/role records with appointment history cannot be deleted; appointments are suspended or revoked to retain their history. Appointments are assigned to existing active, approved alumni or ambassador accounts; this phase does not create credentials or send invitations.
+
+Super Administrators may also promote an existing active, approved member to `STATE_ADMIN` or `NATIONAL_ADMIN` from Manage Admins. The member keeps their existing password and profile records; the primary account role changes, existing refresh sessions are revoked, and the promotion is audit logged. The promoted user must sign in again through the admin login.
+
+## Member account status
+
+Members have an account status of `ACTIVE`, `SUSPENDED`, or `DELETED`. Admins can update a member with `PATCH /admin/members/:id/status` and a JSON body such as `{"status":"SUSPENDED"}`. Deletion is recoverable: the member and related records remain available to admins and can be restored by setting the status to `ACTIVE`.
+
+Suspending or deleting a member revokes their refresh sessions and invalidates their access tokens. Alumni and ambassador lists support `search` and `status` query parameters; omitting `status` or setting it to `all` includes every account status.
 
 ## Tests
 

@@ -163,6 +163,18 @@ export default function UserDashboard() {
       </header>
 
       <div style={{ maxWidth: '1200px', margin: '40px auto', padding: '0 20px' }}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '18px' }}>
+          <span style={{
+            padding: '7px 12px',
+            borderRadius: '20px',
+            background: user.memberStatus === 'ACTIVE' ? '#d1fae5' : '#fef3c7',
+            color: user.memberStatus === 'ACTIVE' ? '#065f46' : '#92400e',
+            fontSize: '0.85rem',
+            fontWeight: 700,
+          }}>
+            Account status: {user.memberStatus || 'ACTIVE'}
+          </span>
+        </div>
         {/* Pending Status Banner */}
         {!isVerified && (
           <div style={{ background: '#fef3c7', border: '1px solid #fcd34d', color: '#92400e', padding: '15px 20px', borderRadius: '12px', marginBottom: '30px', display: 'flex', alignItems: 'center', gap: '10px' }}>

@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { MailService } from '../mail/mail.service';
-import { UserRole } from '@prisma/client';
+import { MemberStatus, Prisma, UserRole } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { getChapterReadScope, resolveStateBase } from '../common/state-bases';
 import { AuthenticatedRequest } from '../auth/jwt-auth.guard';
@@ -20,10 +20,54 @@ export class AdminService {
     return actor.role === 'STATE_ADMIN' ? { stateBaseCode: actor.stateBaseCode } : {};
   }
 
+  private memberListWhere(
+    role: UserRole,
+    scope: string | undefined,
+    search?: string,
+    status?: string,
+  ): Prisma.UserWhereInput {
+    const memberStatus = this.parseMemberStatus(status);
+    const query = search?.trim();
+    if (query && query.length > 100) {
+      throw new BadRequestException('Search must be 100 characters or fewer');
+    }
+
+    const profileSearch: Prisma.AlumniProfileWhereInput[] = [
+      { identityNumber: { contains: query, mode: 'insensitive' } },
+      { admissionNumber: { contains: query, mode: 'insensitive' } },
+    ];
+    const ambassadorSearch: Prisma.AmbassadorProfileWhereInput[] = [
+      { identityNumber: { contains: query, mode: 'insensitive' } },
+    ];
+    const searchConditions: Prisma.UserWhereInput[] = [
+      { id: { contains: query, mode: 'insensitive' } },
+      { email: { contains: query, mode: 'insensitive' } },
+      { fullName: { contains: query, mode: 'insensitive' } },
+      { phoneNumber: { contains: query, mode: 'insensitive' } },
+      ...(role === UserRole.ALUMNI
+        ? [{ alumniProfile: { is: { OR: profileSearch } } }]
+        : [{ ambassadorProfile: { is: { OR: ambassadorSearch } } }]),
+    ];
+
+    return {
+      role,
+      ...(scope ? { stateBaseCode: scope } : {}),
+      ...(memberStatus ? { memberStatus } : {}),
+      ...(query ? { OR: searchConditions } : {}),
+    };
+  }
+
+  private parseMemberStatus(status?: string): MemberStatus | undefined {
+    if (!status || status === 'all') return undefined;
+    if (Object.values(MemberStatus).includes(status as MemberStatus)) return status as MemberStatus;
+    throw new BadRequestException('Status must be ACTIVE, SUSPENDED, or DELETED');
+  }
+
   async getSummary(actor: AuthenticatedRequest['user']) {
     const chapterScope = getChapterReadScope(actor);
     const memberWhere = {
       role: { in: [UserRole.ALUMNI, UserRole.AMBASSADOR] },
+      memberStatus: MemberStatus.ACTIVE,
       ...this.memberScope(actor),
     };
     const chapterWhere = chapterScope ? { stateBaseCode: chapterScope } : undefined;
@@ -76,7 +120,7 @@ export class AdminService {
   private async assertMemberInScope(userId: string, actor: AuthenticatedRequest['user']) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, role: true, stateBaseCode: true },
+      select: { id: true, role: true, stateBaseCode: true, memberStatus: true },
     });
     if (!user) throw new NotFoundException('Member not found');
     if (actor.role === 'STATE_ADMIN' && user.stateBaseCode !== actor.stateBaseCode) {
@@ -85,14 +129,20 @@ export class AdminService {
     return user;
   }
 
-  async getAlumni(actor: AuthenticatedRequest['user'], requestedCode?: string, pagination: Pagination = getPagination()) {
+  async getAlumni(
+    actor: AuthenticatedRequest['user'],
+    requestedCode?: string,
+    pagination: Pagination = getPagination(),
+    search?: string,
+    status?: string,
+  ) {
     const scope = getChapterReadScope(actor, requestedCode);
-    const where = { role: UserRole.ALUMNI, ...(scope ? { stateBaseCode: scope } : {}) };
+    const where = this.memberListWhere(UserRole.ALUMNI, scope, search, status);
     const [users, total] = await Promise.all([
       this.prisma.user.findMany({
         where,
         select: {
-          id: true, email: true, fullName: true, phoneNumber: true, role: true, isApproved: true,
+          id: true, email: true, fullName: true, phoneNumber: true, role: true, memberStatus: true, isApproved: true,
           stateBaseCode: true, stateBaseName: true, createdAt: true, updatedAt: true,
           alumniProfile: {
             select: {
@@ -114,14 +164,20 @@ export class AdminService {
     return paginatedResult(data, total, pagination);
   }
 
-  async getAmbassadors(actor: AuthenticatedRequest['user'], requestedCode?: string, pagination: Pagination = getPagination()) {
+  async getAmbassadors(
+    actor: AuthenticatedRequest['user'],
+    requestedCode?: string,
+    pagination: Pagination = getPagination(),
+    search?: string,
+    status?: string,
+  ) {
     const scope = getChapterReadScope(actor, requestedCode);
-    const where = { role: UserRole.AMBASSADOR, ...(scope ? { stateBaseCode: scope } : {}) };
+    const where = this.memberListWhere(UserRole.AMBASSADOR, scope, search, status);
     const [users, total] = await Promise.all([
       this.prisma.user.findMany({
         where,
         select: {
-          id: true, email: true, fullName: true, phoneNumber: true, role: true, isApproved: true,
+          id: true, email: true, fullName: true, phoneNumber: true, role: true, memberStatus: true, isApproved: true,
           stateBaseCode: true, stateBaseName: true, createdAt: true, updatedAt: true,
           ambassadorProfile: {
             select: {
@@ -164,6 +220,39 @@ export class AdminService {
     if (!user) throw new NotFoundException('Member not found');
     const { passwordHash, alumniProfile, ambassadorProfile, ...safeUser } = user;
     return { ...safeUser, ...(alumniProfile || ambassadorProfile), id: safeUser.id, userId: safeUser.id };
+  }
+
+  async updateMemberStatus(id: string, status: string, actor: AuthenticatedRequest['user'], expectedRole?: UserRole) {
+    const memberStatus = this.parseMemberStatus(status);
+    if (!memberStatus) throw new BadRequestException('A member status is required');
+
+    const user = await this.assertMemberInScope(id, actor);
+    if (
+      (user.role !== UserRole.ALUMNI && user.role !== UserRole.AMBASSADOR)
+      || (expectedRole && user.role !== expectedRole)
+    ) {
+      throw new NotFoundException('Member not found');
+    }
+
+    const updated = await this.prisma.$transaction(async (transaction) => {
+      const member = await transaction.user.update({
+        where: { id: user.id },
+        data: { memberStatus },
+        select: { id: true, memberStatus: true },
+      });
+      await transaction.refreshSession.updateMany({
+        where: { userId: user.id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      return member;
+    });
+
+    await this.logAudit(actor.email, 'UPDATE_MEMBER_STATUS', {
+      memberId: user.id,
+      previousStatus: user.memberStatus,
+      status: updated.memberStatus,
+    }, actor.sub);
+    return { success: true, data: updated, message: `Member status updated to ${updated.memberStatus}.` };
   }
 
   async getBroadcasts(actor: AuthenticatedRequest['user'], pagination: Pagination = getPagination()) {
@@ -395,71 +484,17 @@ export class AdminService {
   async deleteAlumni(id: string, actor: AuthenticatedRequest['user']) {
     const profile = await this.prisma.alumniProfile.findFirst({
       where: { OR: [{ id }, { userId: id }] },
-      include: { user: true },
+      select: { userId: true },
     });
-
-    let deletedEmail = '';
-    let deletedName = '';
-    if (profile) {
-      if (profile.user.role !== 'ALUMNI') throw new NotFoundException('Alumni record not found.');
-      if (actor.role === 'STATE_ADMIN' && profile.user.stateBaseCode !== actor.stateBaseCode) {
-        throw new NotFoundException('Alumni record not found.');
-      }
-      deletedEmail = profile.user.email;
-      deletedName = profile.user.fullName;
-      await this.prisma.user.delete({ where: { id: profile.userId } });
-    } else {
-      const user = await this.prisma.user.findUnique({ where: { id } });
-      if (user) {
-        if (user.role !== 'ALUMNI') throw new NotFoundException('Alumni record not found.');
-        if (actor.role === 'STATE_ADMIN' && user.stateBaseCode !== actor.stateBaseCode) {
-          throw new NotFoundException('Alumni record not found.');
-        }
-        deletedEmail = user.email;
-        deletedName = user.fullName;
-        await this.prisma.user.delete({ where: { id: user.id } });
-      } else {
-        throw new Error('Alumni record not found.');
-      }
-    }
-
-    await this.logAudit(actor.email, 'DELETE_ALUMNI', { recordId: id, targetEmail: deletedEmail, fullName: deletedName }, actor.sub);
-    return { success: true, message: 'Alumni record deleted successfully.' };
+    return this.updateMemberStatus(profile?.userId ?? id, MemberStatus.DELETED, actor, UserRole.ALUMNI);
   }
 
   async deleteAmbassador(id: string, actor: AuthenticatedRequest['user']) {
     const profile = await this.prisma.ambassadorProfile.findFirst({
       where: { OR: [{ id }, { userId: id }] },
-      include: { user: true },
+      select: { userId: true },
     });
-
-    let deletedEmail = '';
-    let deletedName = '';
-    if (profile) {
-      if (profile.user.role !== 'AMBASSADOR') throw new NotFoundException('Ambassador record not found.');
-      if (actor.role === 'STATE_ADMIN' && profile.user.stateBaseCode !== actor.stateBaseCode) {
-        throw new NotFoundException('Ambassador record not found.');
-      }
-      deletedEmail = profile.user.email;
-      deletedName = profile.user.fullName;
-      await this.prisma.user.delete({ where: { id: profile.userId } });
-    } else {
-      const user = await this.prisma.user.findUnique({ where: { id } });
-      if (user) {
-        if (user.role !== 'AMBASSADOR') throw new NotFoundException('Ambassador record not found.');
-        if (actor.role === 'STATE_ADMIN' && user.stateBaseCode !== actor.stateBaseCode) {
-          throw new NotFoundException('Ambassador record not found.');
-        }
-        deletedEmail = user.email;
-        deletedName = user.fullName;
-        await this.prisma.user.delete({ where: { id: user.id } });
-      } else {
-        throw new Error('Ambassador record not found.');
-      }
-    }
-
-    await this.logAudit(actor.email, 'DELETE_AMBASSADOR', { recordId: id, targetEmail: deletedEmail, fullName: deletedName }, actor.sub);
-    return { success: true, message: 'Ambassador record deleted successfully.' };
+    return this.updateMemberStatus(profile?.userId ?? id, MemberStatus.DELETED, actor, UserRole.AMBASSADOR);
   }
 
   async getBoardMembers() {
@@ -492,25 +527,141 @@ export class AdminService {
     });
   }
 
-  async createAdmin(data: { fullName: string; email: string; password: string; role: 'NATIONAL_ADMIN' | 'STATE_ADMIN'; stateBase?: string; stateBaseCode?: string; stateBaseName?: string }, actor: AuthenticatedRequest['user']) {
+  async createAdmin(data: {
+    fullName?: string;
+    email: string;
+    password?: string;
+    role: string;
+    stateBase?: string;
+    stateBaseCode?: string;
+    stateBaseName?: string;
+    upgradeExisting?: boolean;
+  }, actor: AuthenticatedRequest['user']) {
     if (actor.role !== 'SUPER_ADMIN') throw new BadRequestException('Only a super administrator can create admin accounts');
-    if (data.role !== 'NATIONAL_ADMIN' && data.role !== 'STATE_ADMIN') {
+    const role = typeof data.role === 'string' ? data.role.trim().toUpperCase() : '';
+    if (role !== 'NATIONAL_ADMIN' && role !== 'STATE_ADMIN') {
       throw new BadRequestException('Only state and national administrator roles can be created');
     }
-    const stateBase = data.role === 'STATE_ADMIN' ? resolveStateBase(data) : { stateBaseCode: null, stateBaseName: null };
-    if (data.role === 'STATE_ADMIN' && stateBase.stateBaseCode === 'NAT') {
+    if (data.upgradeExisting === true) {
+      return this.upgradeExistingMemberToAdmin(data, role, actor);
+    }
+    const fullName = typeof data.fullName === 'string' ? data.fullName.trim() : '';
+    const email = typeof data.email === 'string' ? data.email.trim().toLowerCase() : '';
+    const password = typeof data.password === 'string' ? data.password : '';
+    if (!fullName) throw new BadRequestException('Full name is required');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new BadRequestException('A valid email address is required');
+    if (password.length < 6) throw new BadRequestException('Password must be at least 6 characters');
+    const stateBase = role === 'STATE_ADMIN' ? resolveStateBase(data) : { stateBaseCode: null, stateBaseName: null };
+    if (role === 'STATE_ADMIN' && stateBase.stateBaseCode === 'NAT') {
       throw new BadRequestException('A state administrator must be assigned to a state base');
     }
-    const email = data.email.trim().toLowerCase();
     const existing = await this.prisma.user.findUnique({ where: { email } });
-    if (existing) throw new Error('An admin with this email already exists.');
-    const passwordHash = await argon2.hash(data.password, { type: argon2.argon2id });
-    const admin = await this.prisma.user.create({
-      data: { email, fullName: data.fullName.trim(), passwordHash, role: data.role, ...stateBase },
-      select: { id: true, email: true, fullName: true, role: true, stateBaseCode: true, stateBaseName: true, createdAt: true },
-    });
-    await this.logAudit(actor.email, 'CREATE_ADMIN', { newAdminEmail: email, role: data.role, stateBaseCode: stateBase.stateBaseCode }, actor.sub);
+    if (existing) throw new ConflictException('An account with this email already exists');
+    const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
+    let admin;
+    try {
+      admin = await this.prisma.user.create({
+        data: { email, fullName, passwordHash, role, ...stateBase },
+        select: { id: true, email: true, fullName: true, role: true, stateBaseCode: true, stateBaseName: true, createdAt: true },
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException('An account with this email already exists');
+      }
+      throw error;
+    }
+    await this.logAudit(actor.email, 'CREATE_ADMIN', { newAdminEmail: email, role, stateBaseCode: stateBase.stateBaseCode }, actor.sub);
     return { success: true, data: admin, message: 'Admin account created successfully.' };
+  }
+
+  private async upgradeExistingMemberToAdmin(
+    data: { email: string; stateBase?: string; stateBaseCode?: string; stateBaseName?: string },
+    role: 'NATIONAL_ADMIN' | 'STATE_ADMIN',
+    actor: AuthenticatedRequest['user'],
+  ) {
+    const email = typeof data.email === 'string' ? data.email.trim().toLowerCase() : '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new BadRequestException('Enter the email address of an existing member');
+    }
+    const stateBase = role === 'STATE_ADMIN'
+      ? resolveStateBase(data)
+      : { stateBaseCode: null, stateBaseName: null };
+    if (role === 'STATE_ADMIN' && stateBase.stateBaseCode === 'NAT') {
+      throw new BadRequestException('A state administrator must be assigned to a state base');
+    }
+
+    return this.prisma.$transaction(async (transaction) => {
+      const existing = await transaction.user.findUnique({
+        where: { email },
+        select: {
+          id: true,
+          email: true,
+          fullName: true,
+          role: true,
+          memberStatus: true,
+          isApproved: true,
+          stateBaseCode: true,
+          stateBaseName: true,
+        },
+      });
+      if (!existing) throw new NotFoundException('No existing account was found for this email');
+      if (existing.role !== UserRole.ALUMNI && existing.role !== UserRole.AMBASSADOR) {
+        throw new ConflictException('This email already belongs to an administrator or a non-member account');
+      }
+      if (existing.memberStatus !== MemberStatus.ACTIVE || !existing.isApproved) {
+        throw new BadRequestException('Only active, approved members can be upgraded to administrator');
+      }
+
+      const updated = await transaction.user.updateMany({
+        where: {
+          id: existing.id,
+          role: existing.role,
+          memberStatus: MemberStatus.ACTIVE,
+          isApproved: true,
+        },
+        data: { role, ...stateBase },
+      });
+      if (updated.count !== 1) {
+        throw new ConflictException('The member account changed while it was being upgraded. Please retry.');
+      }
+      const admin = await transaction.user.findUnique({
+        where: { id: existing.id },
+        select: {
+          id: true,
+          email: true,
+          fullName: true,
+          role: true,
+          stateBaseCode: true,
+          stateBaseName: true,
+          createdAt: true,
+        },
+      });
+      await transaction.refreshSession.updateMany({
+        where: { userId: existing.id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      await transaction.auditLog.create({
+        data: {
+          actorId: actor.sub,
+          actorEmail: actor.email,
+          action: 'UPGRADE_MEMBER_TO_ADMIN',
+          details: {
+            memberId: existing.id,
+            email,
+            previousRole: existing.role,
+            role,
+            previousStateBaseCode: existing.stateBaseCode,
+            stateBaseCode: stateBase.stateBaseCode,
+          },
+        },
+      });
+
+      return {
+        success: true,
+        data: admin,
+        message: 'Existing member account upgraded successfully. They can sign in with their existing password.',
+      };
+    });
   }
 
   async deleteAdmin(id: string, actor: AuthenticatedRequest['user']) {

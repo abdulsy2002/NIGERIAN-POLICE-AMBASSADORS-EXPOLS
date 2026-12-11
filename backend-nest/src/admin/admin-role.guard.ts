@@ -6,15 +6,15 @@ import { isStateBaseCode } from '../common/state-bases';
 
 @Injectable()
 export class AdminRoleGuard extends JwtAuthGuard implements CanActivate {
-  constructor(jwtService: JwtService, private readonly prisma: PrismaService) {
-    super(jwtService);
+  constructor(jwtService: JwtService, private readonly db: PrismaService) {
+    super(jwtService, db);
   }
 
   async canActivate(context: ExecutionContext) {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     if (request.adminRoleValidated) return true;
     const authenticated = await super.canActivate(context);
-    const account = await this.prisma.user.findUnique({
+    const account = await this.db.user.findUnique({
       where: { id: request.user.sub },
       select: { role: true, stateBaseCode: true, stateBaseName: true },
     });

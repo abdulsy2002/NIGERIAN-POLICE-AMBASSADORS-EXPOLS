@@ -9,11 +9,12 @@ export default function ManageAdminsPage() {
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [message, setMessage] = useState('');
+  const [accountMode, setAccountMode] = useState<'new' | 'existing'>('new');
   const [formData, setFormData] = useState({
     fullName: '',
     email: '',
     password: '',
-    role: 'state_admin',
+    role: 'STATE_ADMIN',
     stateBase: ''
   });
 
@@ -34,10 +35,14 @@ export default function ManageAdminsPage() {
     setMessage('');
 
     const form = new FormData();
-    form.append('fullName', formData.fullName);
     form.append('email', formData.email);
-    form.append('password', formData.password);
     form.append('role', formData.role);
+    if (accountMode === 'existing') {
+      form.append('upgradeExisting', 'true');
+    } else {
+      form.append('fullName', formData.fullName);
+      form.append('password', formData.password);
+    }
     if (formData.stateBase) {
       form.append('stateBase', formData.stateBase);
     }
@@ -47,7 +52,8 @@ export default function ManageAdminsPage() {
     if (result.success) {
       setMessage(`✅ ${result.message}`);
       setShowForm(false);
-      setFormData({ fullName: '', email: '', password: '', role: 'state_admin', stateBase: '' });
+      setAccountMode('new');
+      setFormData({ fullName: '', email: '', password: '', role: 'STATE_ADMIN', stateBase: '' });
       loadAdmins();
     } else {
       setMessage(`❌ ${result.error}`);
@@ -119,9 +125,20 @@ export default function ManageAdminsPage() {
               borderRadius: '12px',
               marginBottom: '30px'
             }}>
-              <h3 style={{ color: '#003366', marginBottom: '20px' }}>Create New Admin Account</h3>
+              <h3 style={{ color: '#003366', marginBottom: '20px' }}>Add Administrator</h3>
+              <label style={{ display: 'block', marginBottom: 20 }}>
+                Account
+                <select
+                  value={accountMode}
+                  onChange={(event) => setAccountMode(event.target.value as 'new' | 'existing')}
+                  style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db', marginTop: 8 }}
+                >
+                  <option value="new">Create a new admin account</option>
+                  <option value="existing">Upgrade an existing approved member</option>
+                </select>
+              </label>
               
-              <div style={{ marginBottom: '20px' }}>
+              {accountMode === 'new' && <div style={{ marginBottom: '20px' }}>
                 <label style={{ display: 'block', marginBottom: '8px', fontWeight: 600 }}>Full Name *</label>
                 <input
                   type="text"
@@ -130,7 +147,7 @@ export default function ManageAdminsPage() {
                   required
                   style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }}
                 />
-              </div>
+              </div>}
 
               <div style={{ marginBottom: '20px' }}>
                 <label style={{ display: 'block', marginBottom: '8px', fontWeight: 600 }}>Email Address *</label>
@@ -143,7 +160,7 @@ export default function ManageAdminsPage() {
                 />
               </div>
 
-              <div style={{ marginBottom: '20px' }}>
+              {accountMode === 'new' && <div style={{ marginBottom: '20px' }}>
                 <label style={{ display: 'block', marginBottom: '8px', fontWeight: 600 }}>Temporary Password *</label>
                 <input
                   type="password"
@@ -156,7 +173,11 @@ export default function ManageAdminsPage() {
                 <p style={{ fontSize: '0.85rem', color: '#666', marginTop: '5px' }}>
                   The admin will be required to change this password on first login.
                 </p>
-              </div>
+              </div>}
+
+              {accountMode === 'existing' && <p style={{ marginTop: -10, color: '#475569' }}>
+                Enter the existing member email. Their account must be active and approved; their current password is retained. Their member role will become the selected administrator role.
+              </p>}
 
               <div style={{ marginBottom: '20px' }}>
                 <label style={{ display: 'block', marginBottom: '8px', fontWeight: 600 }}>Role *</label>
@@ -166,12 +187,12 @@ export default function ManageAdminsPage() {
                   required
                   style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }}
                 >
-                  <option value="state_admin">State Base Admin</option>
-                  <option value="national_admin">National Admin</option>
+                  <option value="STATE_ADMIN">State Base Admin</option>
+                  <option value="NATIONAL_ADMIN">National Admin</option>
                 </select>
               </div>
 
-              {formData.role === 'state_admin' && (
+              {formData.role === 'STATE_ADMIN' && (
                 <div style={{ marginBottom: '20px' }}>
                   <label style={{ display: 'block', marginBottom: '8px', fontWeight: 600 }}>State Base *</label>
                   <select
@@ -200,7 +221,7 @@ export default function ManageAdminsPage() {
                   fontWeight: 600
                 }}
               >
-                Create Admin
+                {accountMode === 'existing' ? 'Upgrade Existing Member' : 'Create Admin'}
               </button>
             </form>
           )}

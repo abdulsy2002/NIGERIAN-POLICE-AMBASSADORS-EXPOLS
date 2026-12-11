@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { join } from 'node:path';
 import { LoggerModule } from 'nestjs-pino';
 import { HealthController } from './health.controller';
 import { PrismaModule } from './prisma.module';
@@ -18,7 +19,10 @@ import { RateLimitModule } from './common/rate-limit';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule.forRoot({
+      envFilePath: [join(__dirname, '..', '.env'), '.env'],
+      isGlobal: true,
+    }),
     PrismaModule,
     AuthModule,
     AlumniModule,
