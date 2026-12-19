@@ -169,7 +169,17 @@ export async function loginAdmin(formData: FormData) {
 
 export async function logoutAdmin() {
   const cookieStore = await cookies();
+  const refreshToken = cookieStore.get("admin_refresh")?.value;
+  if (refreshToken) {
+    await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/auth/logout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+      cache: 'no-store',
+    }).catch(() => undefined);
+  }
   cookieStore.delete("admin_session");
+  cookieStore.delete("admin_refresh");
   return { success: true };
 }
 
@@ -854,7 +864,12 @@ export async function deleteAdmin(adminId: string) {
     const token = await getAdminToken();
     if (!token) return { success: false, error: 'Unauthorized' };
     const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/admin/admins/${adminId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
-    return await response.json();
+    const result = await response.json();
+    if (!response.ok) {
+      const message = Array.isArray(result.message) ? result.message.join(', ') : result.message;
+      return { success: false, error: message || result.error || 'Unable to delete the administrator.' };
+    }
+    return result;
   } catch (error: any) {
     return { success: false, error: error.message };
   }

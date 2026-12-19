@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { MailService } from '../mail/mail.service';
-import { MemberStatus, Prisma, UserRole } from '@prisma/client';
+import { AppointmentStatus, MemberStatus, Prisma, UserRole } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { getChapterReadScope, resolveStateBase } from '../common/state-bases';
 import { AuthenticatedRequest } from '../auth/jwt-auth.guard';
@@ -521,7 +521,10 @@ export class AdminService {
 
   async getAdmins() {
     return this.prisma.user.findMany({
-      where: { role: { in: ['SUPER_ADMIN', 'NATIONAL_ADMIN', 'STATE_ADMIN'] } },
+      where: {
+        role: { in: ['SUPER_ADMIN', 'NATIONAL_ADMIN', 'STATE_ADMIN'] },
+        memberStatus: { not: MemberStatus.DELETED },
+      },
       select: { id: true, email: true, fullName: true, phoneNumber: true, role: true, stateBaseCode: true, stateBaseName: true, createdAt: true },
       orderBy: { createdAt: 'desc' },
     });
@@ -664,14 +667,76 @@ export class AdminService {
     });
   }
 
+  private async softDeleteAdmin(id: string) {
+    // Retain board appointment history and member profiles instead of cascading or failing on Restrict FKs.
+    await this.prisma.$transaction(async (transaction) => {
+      await transaction.user.update({
+        where: { id },
+        data: { memberStatus: MemberStatus.DELETED },
+      });
+      await transaction.refreshSession.updateMany({
+        where: { userId: id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      await transaction.appointment.updateMany({
+        where: {
+          userId: id,
+          status: { in: [AppointmentStatus.ACTIVE, AppointmentStatus.SUSPENDED] },
+        },
+        data: { status: AppointmentStatus.REVOKED },
+      });
+    });
+  }
+
   async deleteAdmin(id: string, actor: AuthenticatedRequest['user']) {
     if (actor.role !== 'SUPER_ADMIN') throw new BadRequestException('Only a super administrator can delete admin accounts');
     if (id === actor.sub) throw new BadRequestException('You cannot delete your own admin account.');
-    const admin = await this.prisma.user.findUnique({ where: { id }, select: { role: true, email: true } });
-    if (!admin || !['SUPER_ADMIN', 'NATIONAL_ADMIN', 'STATE_ADMIN'].includes(admin.role)) throw new Error('Admin not found.');
+    const admin = await this.prisma.user.findUnique({
+      where: { id },
+      select: {
+        role: true,
+        email: true,
+        memberStatus: true,
+        _count: { select: { appointments: true } },
+        alumniProfile: { select: { id: true } },
+        ambassadorProfile: { select: { id: true } },
+      },
+    });
+    if (
+      !admin
+      || !['SUPER_ADMIN', 'NATIONAL_ADMIN', 'STATE_ADMIN'].includes(admin.role)
+      || admin.memberStatus === MemberStatus.DELETED
+    ) {
+      throw new NotFoundException('Admin not found.');
+    }
     if (admin.role === 'SUPER_ADMIN') throw new BadRequestException('Super administrator accounts cannot be deleted here.');
-    await this.prisma.user.delete({ where: { id } });
-    await this.logAudit(actor.email, 'DELETE_ADMIN', { deletedAdminId: id, deletedAdminEmail: admin.email }, actor.sub);
+
+    const hasProtectedHistory = (admin._count?.appointments ?? 0) > 0
+      || Boolean(admin.alumniProfile || admin.ambassadorProfile);
+    let softDeleted = false;
+
+    if (hasProtectedHistory) {
+      await this.softDeleteAdmin(id);
+      softDeleted = true;
+    } else {
+      try {
+        await this.prisma.user.delete({ where: { id } });
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
+          await this.softDeleteAdmin(id);
+          softDeleted = true;
+        } else {
+          throw error;
+        }
+      }
+    }
+
+    await this.logAudit(
+      actor.email,
+      'DELETE_ADMIN',
+      { deletedAdminId: id, deletedAdminEmail: admin.email, softDeleted },
+      actor.sub,
+    );
     return { success: true, message: 'Admin deleted successfully.' };
   }
 

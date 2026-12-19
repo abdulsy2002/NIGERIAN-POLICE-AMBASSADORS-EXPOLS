@@ -43,13 +43,14 @@ function decodeJwt(token: string) {
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const isServerAction = request.method === 'POST' && request.headers.has('next-action');
 
   // 2. Allow Public Routes
   const isPublicRoute = publicRoutes.some(route => 
     pathname === route || pathname.startsWith(route + '/')
   );
 
-  if (isPublicRoute) {
+  if (isPublicRoute || isServerAction) {
     return NextResponse.next();
   }
 

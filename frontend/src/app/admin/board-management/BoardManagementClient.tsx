@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import AdminNavbar from '@/components/AdminNavbar';
 import { STATE_BASE_OPTIONS } from '@/lib/stateBaseCodes';
 import {
@@ -63,8 +64,14 @@ const buttonStyle = {
 } as const;
 
 export default function BoardManagementClient({ adminRole, chapterCode }: { adminRole: string; chapterCode: string }) {
+  const router = useRouter();
   const isSuperAdmin = adminRole === 'SUPER_ADMIN';
   const isChapterAdmin = adminRole === 'STATE_ADMIN';
+  const handleNavbarTab = (tab: string) => {
+    if (tab !== 'board-management') {
+      router.push('/admin');
+    }
+  };
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -76,7 +83,11 @@ export default function BoardManagementClient({ adminRole, chapterCode }: { admi
   const [roleForm, setRoleForm] = useState({ name: '', code: '', description: '', permissionNames: [] as string[] });
   const [memberSearch, setMemberSearch] = useState('');
   const [members, setMembers] = useState<Member[]>([]);
+  const [searchingMembers, setSearchingMembers] = useState(false);
+  const [hasSearchedMembers, setHasSearchedMembers] = useState(false);
   const [selectedMemberId, setSelectedMemberId] = useState('');
+  const [appointmentMessage, setAppointmentMessage] = useState('');
+  const [appointmentMessageIsError, setAppointmentMessageIsError] = useState(false);
   const [appointmentForm, setAppointmentForm] = useState({
     officeId: '',
     roleId: '',
@@ -152,37 +163,92 @@ export default function BoardManagementClient({ adminRole, chapterCode }: { admi
     event.preventDefault();
     setMessage('');
     setMessageIsError(false);
+    setAppointmentMessage('');
+    setAppointmentMessageIsError(false);
     setMembers([]);
     setSelectedMemberId('');
-    const result = await searchBoardMembers(memberSearch);
-    if (result.success) setMembers((result.data || []) as Member[]);
-    else {
-      setMessage(result.message || 'Unable to search members.');
-      setMessageIsError(true);
+    setHasSearchedMembers(false);
+    const trimmedSearch = memberSearch.trim();
+    if (trimmedSearch.length < 2) {
+      setAppointmentMessage('Enter at least 2 characters to search active, approved members.');
+      setAppointmentMessageIsError(true);
+      return;
+    }
+    setSearchingMembers(true);
+    try {
+      const result = await searchBoardMembers(trimmedSearch);
+      setHasSearchedMembers(true);
+      if (result.success) {
+        const found = (result.data || []) as Member[];
+        setMembers(found);
+        if (found.length === 0) {
+          setAppointmentMessage('No active, approved members matched your search.');
+          setAppointmentMessageIsError(true);
+        } else {
+          setAppointmentMessage(`Found ${found.length} matching member${found.length === 1 ? '' : 's'}. Select one below.`);
+          setAppointmentMessageIsError(false);
+        }
+      } else {
+        setAppointmentMessage(result.message || 'Unable to search members.');
+        setAppointmentMessageIsError(true);
+      }
+    } catch (error) {
+      setHasSearchedMembers(true);
+      setAppointmentMessage(error instanceof Error ? error.message : 'Unable to search members.');
+      setAppointmentMessageIsError(true);
+    } finally {
+      setSearchingMembers(false);
     }
   };
 
   const submitAppointment = async (event: FormEvent) => {
     event.preventDefault();
+    setAppointmentMessage('');
+    setAppointmentMessageIsError(false);
     if (!selectedMemberId) {
-      setMessage('Search for and select an existing member first.');
-      setMessageIsError(true);
+      setAppointmentMessage('Search for and select an existing active, approved member first.');
+      setAppointmentMessageIsError(true);
       return;
     }
-    const saved = await runMutation(() => createBoardAppointment({
-      userId: selectedMemberId,
-      officeId: appointmentForm.officeId,
-      roleId: appointmentForm.roleId,
-      startDate: appointmentForm.startDate,
-      ...(appointmentForm.endDate ? { endDate: appointmentForm.endDate } : {}),
-      scopeType: appointmentForm.scopeType,
-      ...(appointmentForm.scopeType === 'CHAPTER' ? { stateBaseCode: appointmentForm.stateBaseCode } : {}),
-    }), 'Appointment created.');
-    if (saved) {
+    setBusy(true);
+    setMessage('');
+    setMessageIsError(false);
+    try {
+      const result = await createBoardAppointment({
+        userId: selectedMemberId,
+        officeId: appointmentForm.officeId,
+        roleId: appointmentForm.roleId,
+        startDate: appointmentForm.startDate,
+        ...(appointmentForm.endDate ? { endDate: appointmentForm.endDate } : {}),
+        scopeType: appointmentForm.scopeType,
+        ...(appointmentForm.scopeType === 'CHAPTER' ? { stateBaseCode: appointmentForm.stateBaseCode } : {}),
+      });
+      if (!result.success) {
+        const errorText = result.message || 'Unable to create appointment.';
+        setAppointmentMessage(errorText);
+        setAppointmentMessageIsError(true);
+        setMessage(errorText);
+        setMessageIsError(true);
+        return;
+      }
+      setAppointmentMessage('Appointment created.');
+      setAppointmentMessageIsError(false);
+      setMessage('Appointment created.');
+      setMessageIsError(false);
       setSelectedMemberId('');
       setMembers([]);
+      setHasSearchedMembers(false);
       setMemberSearch('');
       setAppointmentForm((current) => ({ ...current, endDate: '' }));
+      await loadCatalog();
+    } catch (error) {
+      const errorText = error instanceof Error ? error.message : 'Unable to create appointment.';
+      setAppointmentMessage(errorText);
+      setAppointmentMessageIsError(true);
+      setMessage(errorText);
+      setMessageIsError(true);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -198,7 +264,7 @@ export default function BoardManagementClient({ adminRole, chapterCode }: { admi
   if (!isSuperAdmin && !isChapterAdmin) {
     return (
       <div className="admin-dashboard">
-        <AdminNavbar activeTab="board-management" setActiveTab={() => {}} galleryImages={[]} boardMembers={[]} summary={{ alumni: 0, ambassadors: 0, reunions: 0, messages: 0 }} />
+        <AdminNavbar activeTab="board-management" setActiveTab={handleNavbarTab} galleryImages={[]} boardMembers={[]} summary={{ alumni: 0, ambassadors: 0, reunions: 0, messages: 0 }} />
         <div className="admin-content-wrapper"><div className="content-card"><h2>Administrator access required</h2></div></div>
       </div>
     );
@@ -206,7 +272,7 @@ export default function BoardManagementClient({ adminRole, chapterCode }: { admi
 
   return (
     <div className="admin-dashboard">
-      <AdminNavbar activeTab="board-management" setActiveTab={() => {}} galleryImages={[]} boardMembers={[]} adminRole={adminRole} summary={{ alumni: 0, ambassadors: 0, reunions: 0, messages: 0 }} />
+      <AdminNavbar activeTab="board-management" setActiveTab={handleNavbarTab} galleryImages={[]} boardMembers={[]} adminRole={adminRole} summary={{ alumni: 0, ambassadors: 0, reunions: 0, messages: 0 }} />
       <main className="admin-content-wrapper">
         <div className="content-card">
           <h1 style={{ color: '#003366', marginTop: 0 }}>Board & Access Management</h1>
@@ -283,11 +349,31 @@ export default function BoardManagementClient({ adminRole, chapterCode }: { admi
               <section style={{ marginTop: 36 }}>
                 <h2>Appoint a member</h2>
                 <form onSubmit={findMembers} style={{ display: 'flex', gap: 10, maxWidth: 650 }}>
-                  <input style={fieldStyle} minLength={2} placeholder="Search active members by name or email" value={memberSearch} onChange={(event) => setMemberSearch(event.target.value)} />
-                  <button style={buttonStyle}>Search</button>
+                  <input style={fieldStyle} required minLength={2} placeholder="Search active members by name or email" value={memberSearch} onChange={(event) => { setMemberSearch(event.target.value); setHasSearchedMembers(false); }} />
+                  <button disabled={searchingMembers || busy} style={buttonStyle}>{searchingMembers ? 'Searching…' : 'Search'}</button>
                 </form>
+                {appointmentMessage && (
+                  <div
+                    role={appointmentMessageIsError ? 'alert' : 'status'}
+                    style={{
+                      padding: '10px 12px',
+                      marginTop: 12,
+                      borderRadius: 8,
+                      background: appointmentMessageIsError ? '#fee2e2' : '#dcfce7',
+                      color: appointmentMessageIsError ? '#991b1b' : '#166534',
+                      fontSize: 14,
+                    }}
+                  >
+                    {appointmentMessage}
+                  </div>
+                )}
+                {!selectedMemberId && hasSearchedMembers && members.length === 0 && (
+                  <p style={{ color: '#64748b', fontSize: 13, marginTop: 8 }}>
+                    Only active, approved Alumni or Ambassador accounts{isChapterAdmin ? ` in chapter ${chapterCode}` : ''} appear here.
+                  </p>
+                )}
                 <form onSubmit={submitAppointment} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12, marginTop: 14, padding: 18, background: '#f8fafc', borderRadius: 10 }}>
-                  {members.length > 0 && <label style={{ display: 'block', marginTop: 12 }}>Select member
+                  {members.length > 0 && <label style={{ display: 'block' }}>Select member
                     <select style={fieldStyle} value={selectedMemberId} required onChange={(event) => setSelectedMemberId(event.target.value)}>
                       <option value="">Choose an active, approved member</option>
                       {members.map((member) => <option key={member.id} value={member.id}>{member.fullName} — {member.email} ({member.role})</option>)}
@@ -301,8 +387,13 @@ export default function BoardManagementClient({ adminRole, chapterCode }: { admi
                     : <label>Chapter<select style={fieldStyle} required value={appointmentForm.stateBaseCode} onChange={(event) => setAppointmentForm({ ...appointmentForm, stateBaseCode: event.target.value })}><option value="">Select chapter</option>{STATE_BASE_OPTIONS.filter(({ code }) => code !== 'NAT').map(({ name, code }) => <option key={code} value={code}>{name} ({code})</option>)}</select></label>)}
                   <label>Start date<input style={fieldStyle} type="date" required value={appointmentForm.startDate} onChange={(event) => setAppointmentForm({ ...appointmentForm, startDate: event.target.value })} /></label>
                   <label>End date (optional)<input style={fieldStyle} type="date" min={appointmentForm.startDate} value={appointmentForm.endDate} onChange={(event) => setAppointmentForm({ ...appointmentForm, endDate: event.target.value })} /></label>
-                  <button disabled={busy} style={{ ...buttonStyle, alignSelf: 'end' }}>Create appointment</button>
+                  <button disabled={busy} style={{ ...buttonStyle, alignSelf: 'end' }}>{busy ? 'Creating…' : 'Create appointment'}</button>
                 </form>
+                {!selectedMemberId && (
+                  <p style={{ color: '#475569', fontSize: 13, marginTop: 8 }}>
+                    Step 1: Search and select a member above. Step 2: Fill in the office, role, scope, and dates, then click Create appointment.
+                  </p>
+                )}
                 <p style={{ color: '#475569', fontSize: 13 }}>An appointment adds system permissions to the selected member account; it does not create login credentials or send an invitation.</p>
               </section>
 

@@ -1,4 +1,5 @@
-import { ConflictException, InternalServerErrorException, Logger } from '@nestjs/common';
+import { ConflictException, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma.service';
 import { AdminService } from './admin.service';
@@ -17,6 +18,7 @@ describe('AdminService audit logging', () => {
       create: jest.fn(),
     },
     refreshSession: { updateMany: jest.fn() },
+    appointment: { updateMany: jest.fn() },
     $transaction: jest.fn(),
     reunionRegistration: { groupBy: jest.fn() },
     contactMessage: { groupBy: jest.fn() },
@@ -394,5 +396,158 @@ describe('AdminService audit logging', () => {
       sessionId: 'session-1',
     })).rejects.toThrow('Only active, approved members can be upgraded');
     expect(transaction.user.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('excludes soft-deleted admin accounts when listing admins', async () => {
+    const userModel = prisma.user as unknown as { findMany: jest.Mock };
+    userModel.findMany.mockResolvedValue([]);
+
+    await service.getAdmins();
+
+    expect(userModel.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: {
+        role: { in: ['SUPER_ADMIN', 'NATIONAL_ADMIN', 'STATE_ADMIN'] },
+        memberStatus: { not: 'DELETED' },
+      },
+    }));
+  });
+
+  it('hard-deletes a standalone admin without appointment history or member profile', async () => {
+    const userModel = prisma.user as unknown as { findUnique: jest.Mock; delete: jest.Mock };
+    userModel.findUnique.mockResolvedValue({
+      role: 'STATE_ADMIN',
+      email: 'state@example.com',
+      memberStatus: 'ACTIVE',
+      _count: { appointments: 0 },
+      alumniProfile: null,
+      ambassadorProfile: null,
+    });
+    userModel.delete.mockResolvedValue({ id: 'admin-2' });
+
+    await expect(service.deleteAdmin('admin-2', {
+      sub: 'root-1',
+      email: 'root@example.com',
+      role: 'SUPER_ADMIN',
+      sessionId: 'session-1',
+    })).resolves.toEqual({ success: true, message: 'Admin deleted successfully.' });
+
+    expect(userModel.delete).toHaveBeenCalledWith({ where: { id: 'admin-2' } });
+    expect(auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        action: 'DELETE_ADMIN',
+        details: expect.objectContaining({
+          deletedAdminId: 'admin-2',
+          deletedAdminEmail: 'state@example.com',
+          softDeleted: false,
+        }),
+      }),
+    }));
+  });
+
+  it('soft-deletes an admin with appointment history and revokes sessions and active appointments', async () => {
+    const userModel = prisma.user as unknown as { findUnique: jest.Mock; delete: jest.Mock };
+    userModel.findUnique.mockResolvedValue({
+      role: 'STATE_ADMIN',
+      email: 'board-admin@example.com',
+      memberStatus: 'ACTIVE',
+      _count: { appointments: 2 },
+      alumniProfile: { id: 'alumni-1' },
+      ambassadorProfile: null,
+    });
+    const transaction = {
+      user: { update: jest.fn().mockResolvedValue({ id: 'admin-3', memberStatus: 'DELETED' }) },
+      refreshSession: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      appointment: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    };
+    (prisma as unknown as { $transaction: jest.Mock }).$transaction.mockImplementation(
+      (callback: (client: typeof transaction) => Promise<unknown>) => callback(transaction),
+    );
+
+    await expect(service.deleteAdmin('admin-3', {
+      sub: 'root-1',
+      email: 'root@example.com',
+      role: 'SUPER_ADMIN',
+      sessionId: 'session-1',
+    })).resolves.toEqual({ success: true, message: 'Admin deleted successfully.' });
+
+    expect(userModel.delete).not.toHaveBeenCalled();
+    expect(transaction.user.update).toHaveBeenCalledWith({
+      where: { id: 'admin-3' },
+      data: { memberStatus: 'DELETED' },
+    });
+    expect(transaction.refreshSession.updateMany).toHaveBeenCalledWith({
+      where: { userId: 'admin-3', revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+    expect(transaction.appointment.updateMany).toHaveBeenCalledWith({
+      where: { userId: 'admin-3', status: { in: ['ACTIVE', 'SUSPENDED'] } },
+      data: { status: 'REVOKED' },
+    });
+    expect(auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        action: 'DELETE_ADMIN',
+        details: expect.objectContaining({
+          deletedAdminId: 'admin-3',
+          deletedAdminEmail: 'board-admin@example.com',
+          softDeleted: true,
+        }),
+      }),
+    }));
+  });
+
+  it('falls back to soft-delete when user.delete hits a foreign key constraint', async () => {
+    const userModel = prisma.user as unknown as { findUnique: jest.Mock; delete: jest.Mock };
+    userModel.findUnique.mockResolvedValue({
+      role: 'NATIONAL_ADMIN',
+      email: 'national@example.com',
+      memberStatus: 'ACTIVE',
+      _count: { appointments: 0 },
+      alumniProfile: null,
+      ambassadorProfile: null,
+    });
+    userModel.delete.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('FK violation', { code: 'P2003', clientVersion: '6.19.3' }),
+    );
+    const transaction = {
+      user: { update: jest.fn().mockResolvedValue({ id: 'admin-4', memberStatus: 'DELETED' }) },
+      refreshSession: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      appointment: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    };
+    (prisma as unknown as { $transaction: jest.Mock }).$transaction.mockImplementation(
+      (callback: (client: typeof transaction) => Promise<unknown>) => callback(transaction),
+    );
+
+    await expect(service.deleteAdmin('admin-4', {
+      sub: 'root-1',
+      email: 'root@example.com',
+      role: 'SUPER_ADMIN',
+      sessionId: 'session-1',
+    })).resolves.toEqual({ success: true, message: 'Admin deleted successfully.' });
+
+    expect(transaction.user.update).toHaveBeenCalledWith({
+      where: { id: 'admin-4' },
+      data: { memberStatus: 'DELETED' },
+    });
+  });
+
+  it('throws NotFoundException when deleting a missing or already deleted admin', async () => {
+    const userModel = prisma.user as unknown as { findUnique: jest.Mock; delete: jest.Mock };
+    userModel.findUnique.mockResolvedValue({
+      role: 'STATE_ADMIN',
+      email: 'deleted@example.com',
+      memberStatus: 'DELETED',
+      _count: { appointments: 1 },
+      alumniProfile: null,
+      ambassadorProfile: null,
+    });
+
+    await expect(service.deleteAdmin('admin-5', {
+      sub: 'root-1',
+      email: 'root@example.com',
+      role: 'SUPER_ADMIN',
+      sessionId: 'session-1',
+    })).rejects.toBeInstanceOf(NotFoundException);
+
+    expect(userModel.delete).not.toHaveBeenCalled();
   });
 });
