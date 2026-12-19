@@ -44,23 +44,59 @@ function decodeJwtPayload(token: string): any {
   }
 }
 
+function getNestApiUrl(): string {
+  const configured = (process.env.NEST_API_URL || process.env.NEXT_PUBLIC_NEST_API_URL || '')
+    .trim()
+    .replace(/\/+$/, '');
+  if (configured) return configured;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('Backend API URL is not configured. Set NEXT_PUBLIC_NEST_API_URL (or NEST_API_URL) in your deployment environment.');
+  }
+  return 'http://localhost:5100';
+}
+
+async function readJsonResponse(response: Response): Promise<any> {
+  const text = await response.text();
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { message: `Backend returned HTTP ${response.status} (${response.statusText || 'unexpected response'}).` };
+  }
+}
+
+function formatBackendError(error: unknown, fallback: string, apiBase?: string): string {
+  if (error instanceof Error) {
+    if (error.message === 'fetch failed' || error.message.toLowerCase().includes('failed to fetch')) {
+      return apiBase
+        ? `Unable to reach the backend API (${apiBase}). Verify the backend service is running and reachable.`
+        : 'Unable to reach the backend API. Verify NEXT_PUBLIC_NEST_API_URL and that the backend service is running.';
+    }
+    return error.message || fallback;
+  }
+  return fallback;
+}
+
 // ==========================================
 // USER AUTHENTICATION
 // ==========================================
 export async function loginUser(formData: FormData) {
+  let nestApi: string | undefined;
   try {
     const email = formData.get("email") as string;
     const password = formData.get("password") as string;
+    nestApi = getNestApiUrl();
 
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/auth/login`, {
+    const response = await fetch(`${nestApi}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
       cache: 'no-store',
     });
-    const result = await response.json();
+    const result = await readJsonResponse(response);
     if (!response.ok) {
-      return { success: false, error: result.message || result.error || "Login failed." };
+      const message = Array.isArray(result.message) ? result.message.join(', ') : result.message;
+      return { success: false, error: message || result.error || "Login failed." };
     }
 
     const cookieStore = await cookies();
@@ -78,20 +114,24 @@ export async function loginUser(formData: FormData) {
     });
 
     return { success: true };
-  } catch (error: any) {
-    return { success: false, error: error.message || "An unexpected error occurred." };
+  } catch (error: unknown) {
+    return { success: false, error: formatBackendError(error, "An unexpected error occurred.", nestApi) };
   }
 }
 
 export async function logoutUser() {
   const refreshToken = await getUserRefreshToken();
   if (refreshToken) {
-    await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/auth/logout`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken }),
-      cache: 'no-store',
-    }).catch(() => undefined);
+    try {
+      await fetch(`${getNestApiUrl()}/auth/logout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken }),
+        cache: 'no-store',
+      }).catch(() => undefined);
+    } catch {
+      // Clear local session cookies even if backend URL is unavailable
+    }
   }
   const cookieStore = await cookies();
   cookieStore.delete("user_session");
@@ -106,7 +146,7 @@ export async function getCurrentUser() {
 
     const payload = decodeJwtPayload(token);
     // revalidate: 0 — always fetch fresh personal auth data
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/auth/me`, {
+    const response = await fetch(`${getNestApiUrl()}/auth/me`, {
       headers: { Authorization: `Bearer ${token}` },
       cache: 'no-store',
     });
@@ -129,19 +169,22 @@ export async function getCurrentUser() {
 // ADMIN AUTHENTICATION
 // ==========================================
 export async function loginAdmin(formData: FormData) {
+  let nestApi: string | undefined;
   try {
     const email = formData.get("email") as string;
     const password = formData.get("password") as string;
+    nestApi = getNestApiUrl();
 
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/auth/admin/login`, {
+    const response = await fetch(`${nestApi}/auth/admin/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
       cache: 'no-store',
     });
-    const result = await response.json();
+    const result = await readJsonResponse(response);
     if (!response.ok) {
-      return { success: false, error: result.message || result.error || "Login failed." };
+      const message = Array.isArray(result.message) ? result.message.join(', ') : result.message;
+      return { success: false, error: message || result.error || "Login failed." };
     }
 
     const cookieStore = await cookies();
@@ -162,8 +205,8 @@ export async function loginAdmin(formData: FormData) {
       success: true,
       mustChangePassword: result.mustChangePassword
     };
-  } catch (error: any) {
-    return { success: false, error: error.message || "An unexpected error occurred." };
+  } catch (error: unknown) {
+    return { success: false, error: formatBackendError(error, "An unexpected error occurred.", nestApi) };
   }
 }
 
@@ -171,12 +214,16 @@ export async function logoutAdmin() {
   const cookieStore = await cookies();
   const refreshToken = cookieStore.get("admin_refresh")?.value;
   if (refreshToken) {
-    await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/auth/logout`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken }),
-      cache: 'no-store',
-    }).catch(() => undefined);
+    try {
+      await fetch(`${getNestApiUrl()}/auth/logout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken }),
+        cache: 'no-store',
+      }).catch(() => undefined);
+    } catch {
+      // Clear local session cookies even if backend URL is unavailable
+    }
   }
   cookieStore.delete("admin_session");
   cookieStore.delete("admin_refresh");
@@ -200,11 +247,13 @@ export async function getAdminSession() {
 }
 
 async function boardManagementFetch(path: string, method = 'GET', body?: Record<string, unknown>) {
+  let nestApi: string | undefined;
   try {
     const token = await getAdminToken();
     if (!token) return { success: false, message: 'Unauthorized' };
+    nestApi = getNestApiUrl();
     const response = await fetch(
-      `${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/admin/board-management${path}`,
+      `${nestApi}/admin/board-management${path}`,
       {
         method,
         headers: {
@@ -215,12 +264,12 @@ async function boardManagementFetch(path: string, method = 'GET', body?: Record<
         cache: 'no-store',
       },
     );
-    const result = await response.json();
+    const result = await readJsonResponse(response);
     return response.ok
       ? { success: true, data: result }
       : { success: false, message: result.message || 'Board management request failed.' };
-  } catch (error: any) {
-    return { success: false, message: error.message || 'Board management request failed.' };
+  } catch (error: unknown) {
+    return { success: false, message: formatBackendError(error, 'Board management request failed.', nestApi) };
   }
 }
 
@@ -274,7 +323,7 @@ export async function getAdminSummary() {
   try {
     const token = await getAdminToken();
     if (!token) return { success: false, message: 'Unauthorized' };
-    const nestApi = process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100';
+    const nestApi = getNestApiUrl();
     const response = await fetch(`${nestApi}/admin/summary`, {
       headers: { Authorization: `Bearer ${token}` },
       cache: 'no-store',
@@ -300,7 +349,7 @@ export async function getAdminData(
     const token = await getAdminToken();
     if (!token) return { success: false, message: "Unauthorized" };
 
-    const nestApi = process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100';
+    const nestApi = getNestApiUrl();
     const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
     if (stateBaseCode) query.set('stateBaseCode', stateBaseCode);
     if (search?.trim()) query.set('search', search.trim());
@@ -375,7 +424,7 @@ export async function registerAlumni(formData: any) {
     } else {
       Object.assign(body, formData);
     }
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/alumni/register`, {
+    const response = await fetch(`${getNestApiUrl()}/alumni/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -401,7 +450,7 @@ export async function submitAmbassadorRegistration(formData: FormData | any) {
     } else {
       Object.assign(body, formData);
     }
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/ambassadors/register`, {
+    const response = await fetch(`${getNestApiUrl()}/ambassadors/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -423,7 +472,7 @@ export async function submitAmbassadorRegistration(formData: FormData | any) {
 export async function approveUser(userId: string, userType: 'alumni' | 'ambassador', adminEmail: string) {
   try {
     const token = await getAdminToken();
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/admin/approve`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ userId, userType }), cache: 'no-store' });
+    const response = await fetch(`${getNestApiUrl()}/admin/approve`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ userId, userType }), cache: 'no-store' });
     const data = await response.json();
     return response.ok ? data : { success: false, error: data.message || data.error };
   } catch (error: any) {
@@ -452,7 +501,7 @@ export async function initializePayment(formData: FormData | any): Promise<any> 
     }
 
     const token = await getUserToken();
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/payments/initialize`, {
+    const response = await fetch(`${getNestApiUrl()}/payments/initialize`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify(body),
@@ -467,7 +516,7 @@ export async function initializePayment(formData: FormData | any): Promise<any> 
 
 export async function verifyPayment(reference: string): Promise<any> {
   try {
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/payments/verify/${encodeURIComponent(reference)}`, { cache: 'no-store' });
+    const response = await fetch(`${getNestApiUrl()}/payments/verify/${encodeURIComponent(reference)}`, { cache: 'no-store' });
     return await response.json();
   } catch (error: any) {
     return { success: false, error: error.message };
@@ -483,7 +532,7 @@ export async function getAuditLogs(limit: number = 100) {
     if (!token) {
       return { success: false, error: "Administrator session required. Please log in." };
     }
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/admin/audit-logs?limit=${limit}`, {
+    const response = await fetch(`${getNestApiUrl()}/admin/audit-logs?limit=${limit}`, {
       headers: { Authorization: `Bearer ${token}` },
       cache: 'no-store'
     });
@@ -505,7 +554,7 @@ export async function deleteRecord(recordId: string, recordType: string, adminEm
   try {
     const token = await getAdminToken();
     const endpoint = recordType === 'alumni' ? 'alumni' : 'ambassadors';
-    const nestApi = process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100';
+    const nestApi = getNestApiUrl();
     const response = await fetch(`${nestApi}/admin/${endpoint}/${recordId}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` },
@@ -525,7 +574,7 @@ export async function updateMemberStatus(memberId: string, status: 'ACTIVE' | 'S
   try {
     const token = await getAdminToken();
     if (!token) return { success: false, message: 'Unauthorized' };
-    const nestApi = process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100';
+    const nestApi = getNestApiUrl();
     const response = await fetch(`${nestApi}/admin/members/${encodeURIComponent(memberId)}/status`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -548,7 +597,7 @@ export async function sendBroadcast(formData: FormData) {
     formData.forEach((value, key) => {
       body[key] = value;
     });
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/admin/broadcasts`, {
+    const response = await fetch(`${getNestApiUrl()}/admin/broadcasts`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify(body),
@@ -564,7 +613,7 @@ export async function sendBroadcast(formData: FormData) {
 export async function getBroadcasts(page = 1) {
   try {
     const token = await getAdminToken();
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/admin/broadcasts?page=${page}&pageSize=20`, {
+    const response = await fetch(`${getNestApiUrl()}/admin/broadcasts?page=${page}&pageSize=20`, {
       headers: { Authorization: `Bearer ${token}` },
       cache: 'no-store',
     });
@@ -580,7 +629,7 @@ export async function getBroadcasts(page = 1) {
 export async function getUserBroadcasts(stateBaseCode?: string, page = 1) {
   try {
     const token = await getUserToken();
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/auth/broadcasts?page=${page}&pageSize=20`, {
+    const response = await fetch(`${getNestApiUrl()}/auth/broadcasts?page=${page}&pageSize=20`, {
       headers: { Authorization: `Bearer ${token}` },
       cache: 'no-store',
     });
@@ -599,7 +648,7 @@ export async function uploadGalleryImage(formData: FormData) {
     const body: Record<string, any> = {};
     formData.forEach((value, key) => { body[key] = value; });
     if (typeof body.role === 'string') body.role = body.role.toUpperCase();
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/gallery`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body), cache: 'no-store' });
+    const response = await fetch(`${getNestApiUrl()}/gallery`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body), cache: 'no-store' });
     return await response.json();
   } catch (error: any) {
     return { success: false, error: error.message };
@@ -610,7 +659,7 @@ export async function getGalleryImages(stateBaseCode = 'NAT', admin = false, pag
   try {
     const token = admin ? await getAdminToken() : await getUserToken();
     const query = new URLSearchParams({ stateBaseCode, page: String(page), pageSize: String(pageSize) });
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/gallery?${query}`, {
+    const response = await fetch(`${getNestApiUrl()}/gallery?${query}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
       cache: 'no-store',
     });
@@ -632,7 +681,7 @@ export async function updateGalleryImage(formData: FormData) {
       description: formData.get('description'),
       category: formData.get('category'),
     };
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/gallery/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body), cache: 'no-store' });
+    const response = await fetch(`${getNestApiUrl()}/gallery/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body), cache: 'no-store' });
     return await response.json();
   } catch (error: any) {
     return { success: false, error: error.message };
@@ -642,7 +691,7 @@ export async function updateGalleryImage(formData: FormData) {
 export async function deleteGalleryImage(imageId: string) {
   try {
     const token = await getAdminToken();
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/gallery/${imageId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+    const response = await fetch(`${getNestApiUrl()}/gallery/${imageId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
     return await response.json();
   } catch (error: any) {
     return { success: false, error: error.message };
@@ -652,7 +701,7 @@ export async function deleteGalleryImage(imageId: string) {
 export async function getBoardMembers(): Promise<any> {
   try {
     const token = await getAdminToken();
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/admin/board-members`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+    const response = await fetch(`${getNestApiUrl()}/admin/board-members`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
     const data = await response.json();
     return response.ok ? { success: true, data } : { success: false, error: data.message || data.error };
   } catch (error: any) {
@@ -675,11 +724,11 @@ export async function saveBoardMember(formData: FormData): Promise<any> {
       twitter: formData.get('twitter') || '',
     };
     if (id) {
-      const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/admin/board-members/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body), cache: 'no-store' });
+      const response = await fetch(`${getNestApiUrl()}/admin/board-members/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body), cache: 'no-store' });
       const data = await response.json();
       return response.ok ? { success: true, data } : { success: false, error: data.message || data.error || 'Failed to update board member.' };
     } else {
-      const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/admin/board-members`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body), cache: 'no-store' });
+      const response = await fetch(`${getNestApiUrl()}/admin/board-members`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body), cache: 'no-store' });
       const data = await response.json();
       return response.ok ? { success: true, data } : { success: false, error: data.message || data.error || 'Failed to create board member.' };
     }
@@ -691,7 +740,7 @@ export async function saveBoardMember(formData: FormData): Promise<any> {
 export async function deleteBoardMember(memberId: string): Promise<any> {
   try {
     const token = await getAdminToken();
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/admin/board-members/${memberId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+    const response = await fetch(`${getNestApiUrl()}/admin/board-members/${memberId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
     return await response.json();
   } catch (error: any) {
     return { success: false, message: error.message };
@@ -700,7 +749,7 @@ export async function deleteBoardMember(memberId: string): Promise<any> {
 
 export async function getReunionSettings(stateBaseCode = 'NAT', admin = false): Promise<any> {
   try {
-    const nestApi = process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100';
+    const nestApi = getNestApiUrl();
     const token = admin ? await getAdminToken() : await getUserToken();
     const response = await fetch(`${nestApi}/reunion/settings?stateBaseCode=${encodeURIComponent(stateBaseCode)}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -717,7 +766,7 @@ export async function getReunionSettings(stateBaseCode = 'NAT', admin = false): 
 export async function updateReunionSettings(settingsData: any, stateBaseCode = 'NAT'): Promise<any> {
   try {
     const token = await getAdminToken();
-    const nestApi = process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100';
+    const nestApi = getNestApiUrl();
     const response = await fetch(`${nestApi}/reunion/settings`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -737,7 +786,7 @@ export async function getUserDetails(userId: string, userType: 'alumni' | 'ambas
     if (!token) return { success: false, error: 'Administrator session required.' };
     const endpoint = userType === 'alumni' ? 'alumni' : 'ambassadors';
     const response = await fetch(
-      `${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/admin/${endpoint}/${encodeURIComponent(userId)}`,
+      `${getNestApiUrl()}/admin/${endpoint}/${encodeURIComponent(userId)}`,
       { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' },
     );
     const data = await response.json();
@@ -757,7 +806,7 @@ export async function submitContactForm(formData: FormData) {
     });
 
     const token = await getUserToken();
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/contact/messages`, {
+    const response = await fetch(`${getNestApiUrl()}/contact/messages`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify(body),
@@ -777,7 +826,7 @@ export async function submitReunionRegistration(formData: FormData): Promise<any
       body[key] = value;
     });
     const token = await getUserToken();
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/reunion/register`, {
+    const response = await fetch(`${getNestApiUrl()}/reunion/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify(body),
@@ -795,7 +844,7 @@ export async function getUserReunions(email: string) {
     const token = await getUserToken();
     if (!token) return { success: false, data: [], message: 'Unauthorized' };
 
-    const nestApi = process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100';
+    const nestApi = getNestApiUrl();
     const response = await fetch(`${nestApi}/reunion/registrations?email=${encodeURIComponent(email)}&page=1&pageSize=25`, {
       headers: { Authorization: `Bearer ${token}` },
       cache: 'no-store',
@@ -831,7 +880,7 @@ export async function getAllAdmins() {
   try {
     const token = await getAdminToken();
     if (!token) return { success: false, error: 'Unauthorized', data: [] };
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/admin/admins`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+    const response = await fetch(`${getNestApiUrl()}/admin/admins`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
     const data = await response.json();
     return response.ok ? { success: true, data } : { success: false, error: data.message || data.error, data: [] };
   } catch (error: any) {
@@ -847,7 +896,7 @@ export async function addNewAdmin(formData: FormData) {
     formData.forEach((value, key) => { body[key] = value; });
     if (typeof body.role === 'string') body.role = body.role.trim().toUpperCase();
     body.upgradeExisting = body.upgradeExisting === 'true';
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/admin/admins`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body), cache: 'no-store' });
+    const response = await fetch(`${getNestApiUrl()}/admin/admins`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body), cache: 'no-store' });
     const result = await response.json();
     if (!response.ok) {
       const message = Array.isArray(result.message) ? result.message.join(', ') : result.message;
@@ -863,7 +912,7 @@ export async function deleteAdmin(adminId: string) {
   try {
     const token = await getAdminToken();
     if (!token) return { success: false, error: 'Unauthorized' };
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/admin/admins/${adminId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+    const response = await fetch(`${getNestApiUrl()}/admin/admins/${adminId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
     const result = await response.json();
     if (!response.ok) {
       const message = Array.isArray(result.message) ? result.message.join(', ') : result.message;
@@ -904,7 +953,7 @@ export async function submitSupportTicket(formData: FormData) {
     const token = await getUserToken();
     const body: Record<string, any> = {};
     formData.forEach((value, key) => { body[key] = value; });
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/support/tickets`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body), cache: 'no-store' });
+    const response = await fetch(`${getNestApiUrl()}/support/tickets`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body), cache: 'no-store' });
     const data = await response.json();
     return response.ok ? data : { success: false, error: data.message || data.error };
   } catch (error: any) {
@@ -915,7 +964,7 @@ export async function submitSupportTicket(formData: FormData) {
 export async function getUserTickets(page = 1, pageSize = 25) {
   try {
     const token = await getUserToken();
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/support/tickets?page=${page}&pageSize=${pageSize}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+    const response = await fetch(`${getNestApiUrl()}/support/tickets?page=${page}&pageSize=${pageSize}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
     const data = await response.json();
     return response.ok
       ? { success: true, data: Array.isArray(data) ? data : data.data, pagination: data.pagination }
@@ -931,7 +980,7 @@ export async function getAllSupportTickets(stateBaseCode?: string, page = 1, pag
     const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
     if (stateBaseCode) params.set('stateBaseCode', stateBaseCode);
     const query = `?${params}`;
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/support/admin/tickets${query}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+    const response = await fetch(`${getNestApiUrl()}/support/admin/tickets${query}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
     const data = await response.json();
     return response.ok
       ? { success: true, data: Array.isArray(data) ? data : data.data, pagination: data.pagination }
@@ -946,7 +995,7 @@ export async function respondToTicket(formData: FormData | any): Promise<any> {
     const token = await getAdminToken();
     const ticketId = formData instanceof FormData ? formData.get('ticketId') : formData.ticketId;
     const message = formData instanceof FormData ? formData.get('message') : formData.message;
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/support/admin/tickets/${ticketId}/respond`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ message }), cache: 'no-store' });
+    const response = await fetch(`${getNestApiUrl()}/support/admin/tickets/${ticketId}/respond`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ message }), cache: 'no-store' });
     return await response.json();
   } catch (error: any) {
     return { success: false, error: error.message };
@@ -956,7 +1005,7 @@ export async function respondToTicket(formData: FormData | any): Promise<any> {
 export async function updateTicketStatus(ticketId: string, status: string): Promise<any> {
   try {
     const token = await getAdminToken();
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/support/admin/tickets/${ticketId}/status`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ status }), cache: 'no-store' });
+    const response = await fetch(`${getNestApiUrl()}/support/admin/tickets/${ticketId}/status`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ status }), cache: 'no-store' });
     return await response.json();
   } catch (error: any) {
     return { success: false, error: error.message };
@@ -966,7 +1015,7 @@ export async function updateTicketStatus(ticketId: string, status: string): Prom
 export async function getAllPayments(stateBaseCode?: string, page = 1, pageSize = 25): Promise<any> {
   try {
     const token = await getAdminToken();
-    const nestApi = process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100';
+    const nestApi = getNestApiUrl();
     const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
     if (stateBaseCode) params.set('stateBaseCode', stateBaseCode);
     const query = `?${params}`;
@@ -986,7 +1035,7 @@ export async function updateCurrentUser(payload: any): Promise<any> {
   const token = await getUserToken();
   if (!token) return { success: false, error: 'Not authenticated' };
   try {
-    const nestApi = process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100';
+    const nestApi = getNestApiUrl();
     const response = await fetch(`${nestApi}/auth/me`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -1006,7 +1055,7 @@ export async function getAdminProfileRequests(page = 1): Promise<any> {
   try {
     const token = await getAdminToken();
     if (!token) return { success: false, error: 'Not authenticated' };
-    const nestApi = process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100';
+    const nestApi = getNestApiUrl();
     const response = await fetch(`${nestApi}/admin/profile-requests?page=${page}&pageSize=20`, {
       headers: { Authorization: 'Bearer ' + token },
       cache: 'no-store',
@@ -1024,7 +1073,7 @@ export async function processAdminProfileRequest(id: string, action: 'approve' |
   try {
     const token = await getAdminToken();
     if (!token) return { success: false, error: 'Not authenticated' };
-    const nestApi = process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100';
+    const nestApi = getNestApiUrl();
     const response = await fetch(`${nestApi}/admin/profile-requests/` + encodeURIComponent(id), {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
@@ -1074,7 +1123,7 @@ export async function registerUser(formData: FormData | any): Promise<any> {
       body.fullName = body.email ? body.email.split('@')[0] : 'Member';
     }
 
-    const nestApi = process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100';
+    const nestApi = getNestApiUrl();
     const registerPayload = {
       email: body.email,
       password: body.password,
@@ -1119,7 +1168,7 @@ export async function registerUser(formData: FormData | any): Promise<any> {
 
 export async function validateMember(identityNumber: string): Promise<any> {
   try {
-    const nestApi = process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100';
+    const nestApi = getNestApiUrl();
     const response = await fetch(`${nestApi}/auth/validate?query=${encodeURIComponent(identityNumber)}`, {
       cache: 'no-store',
     });
@@ -1133,7 +1182,7 @@ export async function validateMember(identityNumber: string): Promise<any> {
 export async function getPaymentSettings(stateBaseCode = 'NAT', admin = false): Promise<any> {
   try {
     const token = admin ? await getAdminToken() : await getUserToken();
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/payments/settings?stateBaseCode=${encodeURIComponent(stateBaseCode)}`, {
+    const response = await fetch(`${getNestApiUrl()}/payments/settings?stateBaseCode=${encodeURIComponent(stateBaseCode)}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
       cache: 'no-store',
     });
@@ -1148,7 +1197,7 @@ export async function updatePaymentSettings(purposes: any[], stateBaseCode = 'NA
   try {
     const token = await getAdminToken();
     if (!token) return { success: false, error: 'Administrator session required. Please log in.' };
-    const response = await fetch(`${process.env.NEXT_PUBLIC_NEST_API_URL || 'http://localhost:5100'}/payments/settings`, {
+    const response = await fetch(`${getNestApiUrl()}/payments/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ purposes, stateBaseCode }),

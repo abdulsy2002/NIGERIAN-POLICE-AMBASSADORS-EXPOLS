@@ -3,13 +3,19 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PrismaService } from './prisma.service';
 
 @ApiTags('health')
-@Controller('health')
+@Controller()
 export class HealthController {
   private readonly logger = new Logger(HealthController.name);
 
   constructor(private readonly prisma: PrismaService) {}
 
   @Get()
+  @ApiOperation({ summary: 'API service root status' })
+  root() {
+    return { status: 'UP', service: 'expols-kano-api', health: '/health', docs: '/docs' };
+  }
+
+  @Get('health')
   @ApiOperation({ summary: 'Check API health' })
   async check() {
     try {

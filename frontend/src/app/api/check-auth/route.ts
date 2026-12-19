@@ -27,8 +27,9 @@ export async function GET() {
   if (userSession) {
     try {
       const sessionData = decodeJwt(userSession.value);
-      if (!sessionData || !sessionData.email) {
-        return NextResponse.json({ loggedIn: false }, { status: 401 });
+      const isExpired = typeof sessionData?.exp === 'number' && sessionData.exp * 1000 <= Date.now();
+      if (!sessionData || !sessionData.email || isExpired) {
+        return NextResponse.json({ loggedIn: false }, { status: 200 });
       }
 
       return NextResponse.json({
@@ -42,9 +43,9 @@ export async function GET() {
         }
       });
     } catch {
-      return NextResponse.json({ loggedIn: false }, { status: 401 });
+      return NextResponse.json({ loggedIn: false }, { status: 200 });
     }
   }
 
-  return NextResponse.json({ loggedIn: false }, { status: 401 });
+  return NextResponse.json({ loggedIn: false }, { status: 200 });
 }

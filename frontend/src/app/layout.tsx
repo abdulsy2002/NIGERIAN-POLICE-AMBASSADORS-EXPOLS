@@ -5,6 +5,9 @@ import LayoutWrapper from "@/components/LayoutWrapper";
 export const metadata: Metadata = {
   title: "EX-POLS Kano",
   description: "Nigerian Police Ambassadors",
+  icons: {
+    icon: "/profile.jpeg",
+  },
 };
 
 export default async function RootLayout({

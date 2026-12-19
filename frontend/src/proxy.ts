@@ -14,6 +14,7 @@ const publicRoutes = [
   '/register',
   '/ambassador',
   '/forgot-password',
+  '/forget-password',
   '/reset-password',
   '/privacy-policy',
   '/admin/login',
