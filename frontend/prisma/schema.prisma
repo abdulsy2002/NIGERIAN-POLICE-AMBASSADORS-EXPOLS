@@ -45,3 +45,45 @@ enum Role {
   ALUMNI
   AMBASSADOR
 }
+model Document {
+  id              String    @id @default(uuid())
+  referenceNumber String    @unique
+  verificationCode String   @unique
+  type            String    // "LETTER" | "MEMO"
+  subject         String
+  content         String
+  recipient       String?
+  fromName        String
+  fromDesignation String
+  status          String    @default("DRAFT") // DRAFT|PENDING|APPROVED|ISSUED|REJECTED|REVOKED
+  chapterCode     String    @default("KNC")
+  issuedAt        DateTime?
+
+  issuingOfficeId String
+  createdById     String
+  approvedById    String?
+
+  issuingOffice Office @relation(fields: [issuingOfficeId], references: [id])
+  createdBy     User   @relation("DocCreator", fields: [createdById], references: [id])
+  approvedBy    User?  @relation("DocApprover", fields: [approvedById], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([issuingOfficeId, status])
+  @@index([createdById])
+}
+
+model DocumentSequence {
+  officeCode String
+  year       Int
+  lastNumber Int @default(0)
+
+  @@id([officeCode, year])
+}
+// in model Office { ... }
+  documents Document[]
+
+// in model User { ... }
+  createdDocuments Document[] @relation("DocCreator")
+  approvedDocuments Document[] @relation("DocApprover")
