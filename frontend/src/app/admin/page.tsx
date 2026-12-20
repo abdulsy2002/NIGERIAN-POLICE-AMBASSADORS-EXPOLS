@@ -566,7 +566,7 @@ export default function AdminDashboard() {
         setListPagination((current) => ({ ...current, 'profile-requests': refreshResult.pagination }));
       }
       setProfileRequestsLoading(false);
-      
+
       // Update message temporarily
       setAdminMessage(`Request ${action}d successfully`);
       setTimeout(() => setAdminMessage(''), 3000);
@@ -1522,7 +1522,7 @@ export default function AdminDashboard() {
                   formData.append('category', galleryForm.category);
                   formData.append('image', imageFile);
                   formData.append('stateBaseCode', featureScopeCode === 'ALL' ? 'NAT' : featureScopeCode);
-                  formData.append('uploadedBy', 'Admin');
+
 
                   const result = await uploadGalleryImage(formData);
 
@@ -2382,7 +2382,7 @@ export default function AdminDashboard() {
                       <span style={{ padding: '4px 12px', borderRadius: '20px', background: '#fef3c7', color: '#92400e', fontSize: '0.85rem', fontWeight: 600 }}>Pending</span>
                     </div>
                   </div>
-                  
+
                   <div style={{ marginBottom: '20px' }}>
                     <h4 style={{ margin: '0 0 10px 0', color: '#4b5563', fontSize: '0.95rem' }}>Requested Changes:</h4>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '15px' }}>
@@ -2405,7 +2405,7 @@ export default function AdminDashboard() {
                     >
                       <button className="btn btn-delete">❌ Reject</button>
                     </ConfirmAction>
-                    
+
                     <ConfirmAction
                       message="Approve profile changes?"
                       description="These changes will be permanently applied to the user's profile."
