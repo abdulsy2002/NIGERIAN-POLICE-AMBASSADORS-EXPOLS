@@ -7,7 +7,6 @@ import { submitReunionRegistration, getReunionSettings } from '@/app/actions';
 import { STATE_BASE_OPTIONS } from '@/lib/stateBaseCodes';
 import { useRouter } from 'next/navigation';
 
-import Script from 'next/script';
 export default function ReunionPage() {
   const router = useRouter();
   const [settings, setSettings] = useState<any>(null);
@@ -18,12 +17,13 @@ export default function ReunionPage() {
   const [stateBaseCode, setStateBaseCode] = useState('NAT');
   const [chapterLocked, setChapterLocked] = useState(false);
   const [checkingAuth, setCheckingAuth] = useState(true);
-  const [formDataObj, setFormDataObj] = useState<any>(null);
 
   const DEFAULT_SETTINGS = {
     heroBadge: '🎉 4TH ANNUAL REUNION',
     heroTitle: 'Reunion 2026',
     heroDescription: 'Join fellow alumni for our biggest gathering yet!',
+    heroPrimaryButton: 'Reserve Your Spot',
+    heroSecondaryButton: 'View Schedule',
     eventTitle: 'Event Details',
     eventSubtitle: '4th Annual EX-POLS Reunion',
     eventDate: 'December 12-14, 2026',
@@ -32,11 +32,17 @@ export default function ReunionPage() {
     expectedAttendance: '1,000+ Alumni & Guests',
     earlyBirdTitle: '🎟️ Early Bird Registration',
     earlyBirdDescription: 'Save 30% when you register before October 31, 2026',
+    earlyBirdButtonText: 'Register Now',
+    registerTitle: 'Secure Your Spot Today',
+    registerDescription: 'Limited seats available. Complete the form to reserve your spot.',
+    registerFormTitle: 'Register for Reunion',
+    inPersonLabel: 'In-Person (Kano)',
+    virtualLabel: 'Virtual Attendance',
     earlyBirdPrice: '₦15,000',
     earlyBirdLabel: 'Early Bird (Before Oct 31)',
     regularPrice: '₦20,000',
     regularLabel: 'Regular Registration',
-    secureNote: '🔒 Secure payment • Refundable until Nov 30',
+    secureNote: '🔒 Secure registration',
     scheduleTitle: 'Reunion Schedule',
     scheduleSubtitle: 'Three days of networking, celebration, and community service.',
     scheduleFriday: {
@@ -125,75 +131,9 @@ export default function ReunionPage() {
     checkAuth();
   }, []);
 
-  const getAmountToPay = () => {
-    if (!settings) return 20000;
-    // Simple logic: if before Oct 31, 2026, use early bird
-    const now = new Date();
-    const cutoff = new Date('2026-10-31');
-    const priceStr = now < cutoff ? settings.earlyBirdPrice : settings.regularPrice;
-    const num = parseInt(priceStr.replace(/[^0-9]/g, ''));
-    return isNaN(num) ? 20000 : num;
-  };
-
-  const handlePaymentSuccess = async (reference: any) => {
-    const formData = new FormData();
-    Object.keys(formDataObj).forEach(key => formData.append(key, formDataObj[key]));
-    formData.append('paymentReference', reference.reference);
-    formData.append('amountPaid', getAmountToPay().toString());
-
-    const result = await submitReunionRegistration(formData);
-
-    if (result.success) {
-      setFormStatus('success');
-      setTimeout(() => setFormStatus('idle'), 4000);
-    } else {
-      setFormStatus('error');
-      setTimeout(() => setFormStatus('idle'), 4000);
-    }
-  };
-
-  const handlePaymentClose = () => {
-    setFormStatus('idle');
-    alert("Payment cancelled.");
-  };
-
-  const triggerPaystack = () => {
-    const paystackConfig = {
-      reference: (new Date()).getTime().toString(),
-      email: formDataObj?.email || 'user@example.com',
-      amount: getAmountToPay() * 100,
-      publicKey: process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY || 'pk_test_placeholder',
-    };
-
-    if (paystackConfig.publicKey === 'pk_test_placeholder') {
-      console.warn("Paystack Public Key not found. Submitting as pending payment.");
-      handlePaymentSuccess({ reference: 'offline_' + paystackConfig.reference });
-      return;
-    }
-
-    if (typeof window !== 'undefined' && (window as any).PaystackPop) {
-      const handler = (window as any).PaystackPop.setup({
-        key: paystackConfig.publicKey,
-        email: paystackConfig.email,
-        amount: paystackConfig.amount,
-        ref: paystackConfig.reference,
-        callback: function(response: any){
-          handlePaymentSuccess(response);
-        },
-        onClose: function(){
-          handlePaymentClose();
-        }
-      });
-      handler.openIframe();
-    } else {
-      alert("Payment gateway could not be loaded. Please try again later.");
-      setFormStatus('idle');
-    }
-  };
-
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    
+
     if (!isLoggedIn) {
       alert('Please login first to register for the reunion!');
       router.push('/login?redirect=/reunion#register');
@@ -203,29 +143,16 @@ export default function ReunionPage() {
     setFormStatus('loading');
     const form = e.currentTarget;
     const formData = new FormData(form);
-    
-    const obj: any = {};
-    formData.forEach((value, key) => obj[key] = value);
-    setFormDataObj(obj);
 
-    if (!process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY) {
-       console.warn("Paystack Public Key not found. Submitting as pending payment.");
-       const result = await submitReunionRegistration(formData);
-       if (result.success) {
-         setFormStatus('success');
-         form.reset();
-         setTimeout(() => setFormStatus('idle'), 4000);
-       } else {
-         setFormStatus('error');
-         setTimeout(() => setFormStatus('idle'), 4000);
-       }
-       return;
+    const result = await submitReunionRegistration(formData);
+    if (result.success) {
+      setFormStatus('success');
+      form.reset();
+      setTimeout(() => setFormStatus('idle'), 4000);
+    } else {
+      setFormStatus('error');
+      setTimeout(() => setFormStatus('idle'), 4000);
     }
-
-    // Delay initialization slightly to allow state to update email
-    setTimeout(() => {
-       triggerPaystack();
-    }, 100);
   };
 
   if (!settings) {
@@ -241,7 +168,6 @@ export default function ReunionPage() {
 
   return (
     <>
-      <Script src="https://js.paystack.co/v1/inline.js" strategy="lazyOnload" />
       {/* Hero Section */}
       <section className="hero-reunion">
         <div className="container">
@@ -252,8 +178,8 @@ export default function ReunionPage() {
             </h1>
             <p id="reunion-description">{settings.heroDescription}</p>
             <div className="hero-buttons">
-              <a href="#register" className="btn btn-primary">Reserve Your Spot</a>
-              <a href="#schedule" className="btn btn-outline">View Schedule</a>
+              <a href="#register" className="btn btn-primary">{settings.heroPrimaryButton || 'Reserve Your Spot'}</a>
+              <a href="#schedule" className="btn btn-outline">{settings.heroSecondaryButton || 'View Schedule'}</a>
             </div>
           </div>
         </div>
@@ -275,17 +201,17 @@ export default function ReunionPage() {
           <div className="cta-box">
             <h3>{settings.earlyBirdTitle}</h3>
             <p>{settings.earlyBirdDescription}</p>
-            <a href="#register" className="btn btn-primary">Register Now - Early Bird Discount!</a>
+            <a href="#register" className="btn btn-primary">{settings.earlyBirdButtonText || 'Register Now'}</a>
           </div>
         </div>
       </section>
 
       {/* Schedule Section */}
-      <section className="section" id="schedule" style={{background: 'var(--primary)', color: 'white'}}>
+      <section className="section" id="schedule" style={{ background: 'var(--primary)', color: 'white' }}>
         <div className="container">
           <div className="section-header">
-            <h2 style={{color: 'white'}}>{settings.scheduleTitle}</h2>
-            <p style={{color: 'rgba(255,255,255,0.8)'}}>{settings.scheduleSubtitle}</p>
+            <h2 style={{ color: 'white' }}>{settings.scheduleTitle}</h2>
+            <p style={{ color: 'rgba(255,255,255,0.8)' }}>{settings.scheduleSubtitle}</p>
           </div>
           <div className="schedule-grid">
             <div className="schedule-day">
@@ -324,8 +250,8 @@ export default function ReunionPage() {
         <div className="container">
           <div className="register-container">
             <div className="register-info">
-              <h2>Secure Your Spot Today</h2>
-              <p>Early bird registration ends October 31. Limited seats available.</p>
+              <h2>{settings.registerTitle || 'Secure Your Spot Today'}</h2>
+              <p>{settings.registerDescription || 'Limited seats available. Complete the form to reserve your spot.'}</p>
               <div className="price-box">
                 <div className="price">
                   <span className="amount">{settings.earlyBirdPrice}</span>
@@ -340,8 +266,8 @@ export default function ReunionPage() {
             </div>
 
             <div className="register-form">
-              <h3>Register for Reunion</h3>
-              
+              <h3>{settings.registerFormTitle || 'Register for Reunion'}</h3>
+
               {!checkingAuth && !isLoggedIn && (
                 <div style={{ background: '#fef3c7', border: '2px solid #fcd34d', color: '#92400e', padding: '20px', borderRadius: '12px', marginBottom: '20px', textAlign: 'center' }}>
                   <div style={{ fontSize: '2rem', marginBottom: '10px' }}>🔒</div>
@@ -371,7 +297,7 @@ export default function ReunionPage() {
                 </div>
                 <div className="form-group">
                   <label>Email Address</label>
-                  <input type="email" name="email" placeholder="your.email@example.com" required onChange={(e) => setFormDataObj({...formDataObj, email: e.target.value})} />
+                  <input type="email" name="email" placeholder="your.email@example.com" required />
                 </div>
                 <div className="form-group">
                   <label>Phone Number</label>
@@ -381,12 +307,34 @@ export default function ReunionPage() {
                   <label>School Attended</label>
                   <select name="school" required>
                     <option value="">Select your school</option>
-                    <option>Police Secondary School, Kano</option>
-                    <option>Police Secondary School, Kaduna</option>
-                    <option>Police Secondary School, Lagos</option>
-                    <option>Police Secondary School, Abeokuta</option>
-                    <option>Police Secondary School, Ibadan</option>
-                    <option>Other</option>
+                    <option>Abia - Police Secondary School, Obeaku-Ndoki</option>
+                    <option>Abuja - Police Day Secondary School, Dei-Dei</option>
+                    <option>Abuja - Police Day Secondary School, Area 11</option>
+                    <option>Akwa Ibom - Police Secondary School, Ukana</option>
+                    <option>Cross River - Police Secondary School, Calabar</option>
+                    <option>Gombe - Police Secondary School, Kumo</option>
+                    <option>Imo - Police Secondary School, Isu-Nwangele</option>
+                    <option>Kaduna - Police Secondary School, Karau-Karau</option>
+                    <option>Kaduna - Police Secondary School, Tum-Kagoro</option>
+                    <option>Kano - Police Girls&apos; Secondary School, Shanono</option>
+                    <option>Kano - Police Secondary School, Dawakin-Kudu</option>
+                    <option>Katsina - Police Boys&apos; Secondary School, Mani</option>
+                    <option>Katsina - Police Basic Secondary School, Daura</option>
+                    <option>Kwara - Police Secondary School, Ballah</option>
+                    <option>Kwara - Police Day Secondary School, Ilorin</option>
+                    <option>Lafia - Police Secondary School, Lafia</option>
+                    <option>Niger - Police Secondary School, Minna</option>
+                    <option>Niger - Police Boys&apos; Secondary School, Bida</option>
+                    <option>Niger - Police Secondary School, Nami-Agaie</option>
+                    <option>Ogun - Police Secondary School, Erinja</option>
+                    <option>Ogun - Police Secondary School, Sagamu</option>
+                    <option>Ondo - Police Secondary School, Akure</option>
+                    <option>Ondo - Police Secondary School, Isua-Akoko</option>
+                    <option>Oyo - Police Secondary School, Igboora</option>
+                    <option>Plateau - Police Secondary School, Bashar</option>
+                    <option>Rivers - Police Comprehensive Secondary School</option>
+                    <option>Yobe - Police Secondary School, Damaturu</option>
+                    <option>Zamfara - Police Secondary School, Gusau</option>
                   </select>
                 </div>
                 <div className="form-group">
@@ -397,13 +345,13 @@ export default function ReunionPage() {
                   <label>Attendance Type</label>
                   <select name="attendanceType" required>
                     <option value="">Select option</option>
-                    <option>In-Person (Kano)</option>
-                    <option>Virtual Attendance</option>
+                    <option>{settings.inPersonLabel || 'In-Person (Kano)'}</option>
+                    <option>{settings.virtualLabel || 'Virtual Attendance'}</option>
                   </select>
                 </div>
-                
+
                 <button type="submit" className="btn btn-primary btn-block" disabled={formStatus === 'loading' || !isLoggedIn || checkingAuth} style={{ opacity: (formStatus === 'loading' || !isLoggedIn || checkingAuth) ? 0.5 : 1, cursor: (formStatus === 'loading' || !isLoggedIn || checkingAuth) ? 'not-allowed' : 'pointer' }}>
-                  {checkingAuth ? 'Checking...' : !isLoggedIn ? '🔒 Login Required' : formStatus === 'loading' ? 'Processing Payment...' : formStatus === 'success' ? '✅ Paid & Registered Successfully!' : formStatus === 'error' ? '❌ Failed to Register' : `Pay ₦${getAmountToPay().toLocaleString()} & Register`}
+                  {checkingAuth ? 'Checking...' : !isLoggedIn ? '🔒 Login Required' : formStatus === 'loading' ? 'Registering...' : formStatus === 'success' ? '✅ Registered Successfully!' : formStatus === 'error' ? '❌ Failed to Register' : 'Register'}
                 </button>
               </form>
             </div>
@@ -412,7 +360,7 @@ export default function ReunionPage() {
       </section>
 
       {/* FAQ Section */}
-      <section className="section" style={{background: 'var(--white)'}}>
+      <section className="section" style={{ background: 'var(--white)' }}>
         <div className="container">
           <div className="section-header">
             <h2>{settings.faqTitle}</h2>

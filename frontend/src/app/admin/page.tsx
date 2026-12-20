@@ -1798,31 +1798,52 @@ export default function AdminDashboard() {
                 <div style={{ padding: '25px', background: '#f8f9fc', borderRadius: '12px', marginBottom: '25px' }}>
                   <h3 style={{ color: '#003366', marginBottom: '15px' }}>🎯 Hero Section</h3>
                   <div style={{ display: 'grid', gap: '15px' }}>
-                    <input type="text" placeholder="Badge Text" value={reunionSettings.heroBadge} onChange={(e) => setReunionSettings({ ...reunionSettings, heroBadge: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
-                    <input type="text" placeholder="Hero Title" value={reunionSettings.heroTitle} onChange={(e) => setReunionSettings({ ...reunionSettings, heroTitle: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
-                    <textarea placeholder="Hero Description" value={reunionSettings.heroDescription} onChange={(e) => setReunionSettings({ ...reunionSettings, heroDescription: e.target.value })} rows={3} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db', resize: 'vertical' }} />
+                    <input type="text" placeholder="Badge Text" value={reunionSettings.heroBadge || ''} onChange={(e) => setReunionSettings({ ...reunionSettings, heroBadge: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
+                    <input type="text" placeholder="Hero Title" value={reunionSettings.heroTitle || ''} onChange={(e) => setReunionSettings({ ...reunionSettings, heroTitle: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
+                    <textarea placeholder="Hero Description" value={reunionSettings.heroDescription || ''} onChange={(e) => setReunionSettings({ ...reunionSettings, heroDescription: e.target.value })} rows={3} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db', resize: 'vertical' }} />
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '15px' }}>
+                      <input type="text" placeholder="Primary Hero Button (e.g., Reserve Your Spot)" value={reunionSettings.heroPrimaryButton || ''} onChange={(e) => setReunionSettings({ ...reunionSettings, heroPrimaryButton: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
+                      <input type="text" placeholder="Secondary Hero Button (e.g., View Schedule)" value={reunionSettings.heroSecondaryButton || ''} onChange={(e) => setReunionSettings({ ...reunionSettings, heroSecondaryButton: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
+                    </div>
                   </div>
                 </div>
 
                 <div style={{ padding: '25px', background: '#f8f9fc', borderRadius: '12px', marginBottom: '25px' }}>
                   <h3 style={{ color: '#003366', marginBottom: '15px' }}>📅 Event Details</h3>
                   <div style={{ display: 'grid', gap: '15px' }}>
-                    <input type="text" placeholder="Event Title" value={reunionSettings.eventTitle} onChange={(e) => setReunionSettings({ ...reunionSettings, eventTitle: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
-                    <input type="text" placeholder="Event Subtitle" value={reunionSettings.eventSubtitle} onChange={(e) => setReunionSettings({ ...reunionSettings, eventSubtitle: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
-                    <input type="text" placeholder="Event Date" value={reunionSettings.eventDate} onChange={(e) => setReunionSettings({ ...reunionSettings, eventDate: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
-                    <textarea placeholder="Event Venue" value={reunionSettings.eventVenue} onChange={(e) => setReunionSettings({ ...reunionSettings, eventVenue: e.target.value })} rows={2} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db', resize: 'vertical' }} />
-                    <input type="text" placeholder="Event Time" value={reunionSettings.eventTime} onChange={(e) => setReunionSettings({ ...reunionSettings, eventTime: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
-                    <input type="text" placeholder="Expected Attendance" value={reunionSettings.expectedAttendance} onChange={(e) => setReunionSettings({ ...reunionSettings, expectedAttendance: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
+                    <input type="text" placeholder="Event Title" value={reunionSettings.eventTitle || ''} onChange={(e) => setReunionSettings({ ...reunionSettings, eventTitle: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
+                    <input type="text" placeholder="Event Subtitle" value={reunionSettings.eventSubtitle || ''} onChange={(e) => setReunionSettings({ ...reunionSettings, eventSubtitle: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
+                    <input type="text" placeholder="Event Date" value={reunionSettings.eventDate || ''} onChange={(e) => setReunionSettings({ ...reunionSettings, eventDate: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
+                    <textarea placeholder="Event Venue" value={reunionSettings.eventVenue || ''} onChange={(e) => setReunionSettings({ ...reunionSettings, eventVenue: e.target.value })} rows={2} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db', resize: 'vertical' }} />
+                    <input type="text" placeholder="Event Time" value={reunionSettings.eventTime || ''} onChange={(e) => setReunionSettings({ ...reunionSettings, eventTime: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
+                    <input type="text" placeholder="Expected Attendance" value={reunionSettings.expectedAttendance || ''} onChange={(e) => setReunionSettings({ ...reunionSettings, expectedAttendance: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
+                    <input type="text" placeholder="Highlight Box Title (e.g., Early Bird Registration)" value={reunionSettings.earlyBirdTitle || ''} onChange={(e) => setReunionSettings({ ...reunionSettings, earlyBirdTitle: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
+                    <input type="text" placeholder="Highlight Box Description" value={reunionSettings.earlyBirdDescription || ''} onChange={(e) => setReunionSettings({ ...reunionSettings, earlyBirdDescription: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
+                    <input type="text" placeholder="Highlight Box Button Text (e.g., Register Now)" value={reunionSettings.earlyBirdButtonText || ''} onChange={(e) => setReunionSettings({ ...reunionSettings, earlyBirdButtonText: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
                   </div>
                 </div>
 
                 <div style={{ padding: '25px', background: '#f8f9fc', borderRadius: '12px', marginBottom: '25px' }}>
-                  <h3 style={{ color: '#003366', marginBottom: '15px' }}>💰 Pricing</h3>
+                  <h3 style={{ color: '#003366', marginBottom: '15px' }}>📝 Registration Section &amp; Labels</h3>
+                  <div style={{ display: 'grid', gap: '15px' }}>
+                    <input type="text" placeholder="Registration Heading (e.g., Secure Your Spot Today)" value={reunionSettings.registerTitle || ''} onChange={(e) => setReunionSettings({ ...reunionSettings, registerTitle: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
+                    <input type="text" placeholder="Registration Description" value={reunionSettings.registerDescription || ''} onChange={(e) => setReunionSettings({ ...reunionSettings, registerDescription: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
+                    <input type="text" placeholder="Form Title (e.g., Register for Reunion)" value={reunionSettings.registerFormTitle || ''} onChange={(e) => setReunionSettings({ ...reunionSettings, registerFormTitle: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '15px' }}>
+                      <input type="text" placeholder="In-Person Option Label" value={reunionSettings.inPersonLabel || ''} onChange={(e) => setReunionSettings({ ...reunionSettings, inPersonLabel: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
+                      <input type="text" placeholder="Virtual Option Label" value={reunionSettings.virtualLabel || ''} onChange={(e) => setReunionSettings({ ...reunionSettings, virtualLabel: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
+                    </div>
+                    <input type="text" placeholder="Note below pricing (e.g., Secure registration)" value={reunionSettings.secureNote || ''} onChange={(e) => setReunionSettings({ ...reunionSettings, secureNote: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
+                  </div>
+                </div>
+
+                <div style={{ padding: '25px', background: '#f8f9fc', borderRadius: '12px', marginBottom: '25px' }}>
+                  <h3 style={{ color: '#003366', marginBottom: '15px' }}>💰 Pricing Display</h3>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '15px' }}>
-                    <input type="text" placeholder="Early Bird Price" value={reunionSettings.earlyBirdPrice} onChange={(e) => setReunionSettings({ ...reunionSettings, earlyBirdPrice: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
-                    <input type="text" placeholder="Early Bird Label" value={reunionSettings.earlyBirdLabel} onChange={(e) => setReunionSettings({ ...reunionSettings, earlyBirdLabel: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
-                    <input type="text" placeholder="Regular Price" value={reunionSettings.regularPrice} onChange={(e) => setReunionSettings({ ...reunionSettings, regularPrice: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
-                    <input type="text" placeholder="Regular Label" value={reunionSettings.regularLabel} onChange={(e) => setReunionSettings({ ...reunionSettings, regularLabel: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
+                    <input type="text" placeholder="Early Bird Price" value={reunionSettings.earlyBirdPrice || ''} onChange={(e) => setReunionSettings({ ...reunionSettings, earlyBirdPrice: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
+                    <input type="text" placeholder="Early Bird Label" value={reunionSettings.earlyBirdLabel || ''} onChange={(e) => setReunionSettings({ ...reunionSettings, earlyBirdLabel: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
+                    <input type="text" placeholder="Regular Price" value={reunionSettings.regularPrice || ''} onChange={(e) => setReunionSettings({ ...reunionSettings, regularPrice: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
+                    <input type="text" placeholder="Regular Label" value={reunionSettings.regularLabel || ''} onChange={(e) => setReunionSettings({ ...reunionSettings, regularLabel: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
                   </div>
                 </div>
 
