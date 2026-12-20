@@ -27,6 +27,8 @@ model User {
   supportTickets        SupportTicket[]
   appointments          Appointment[]          @relation("AppointmentHolder")
   createdAppointments   Appointment[]          @relation("AppointmentCreator")
+  createdDocuments      Document[]             @relation("DocCreator")
+  approvedDocuments     Document[]             @relation("DocApprover")
 
   @@index([role, createdAt])
   @@index([role, stateBaseCode, createdAt])
@@ -284,6 +286,7 @@ model Office {
   category     String
   description  String?
   appointments Appointment[]
+  documents    Document[]
 
   @@index([category, name])
 }
@@ -350,4 +353,41 @@ enum AppointmentStatus {
 enum AppointmentScope {
   NATIONAL
   CHAPTER
+}
+
+model Document {
+  id               String    @id @default(uuid())
+  referenceNumber  String    @unique
+  verificationCode String    @unique
+  type             String
+  subject          String
+  content          String
+  recipient        String?
+  fromName         String
+  fromDesignation  String
+  status           String    @default("DRAFT")
+  chapterCode      String    @default("KNC")
+  issuedAt         DateTime?
+
+  issuingOfficeId String
+  createdById     String
+  approvedById    String?
+
+  issuingOffice Office @relation(fields: [issuingOfficeId], references: [id], onDelete: Restrict)
+  createdBy     User   @relation("DocCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  approvedBy    User?  @relation("DocApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([issuingOfficeId, status])
+  @@index([createdById])
+}
+
+model DocumentSequence {
+  officeCode String
+  year       Int
+  lastNumber Int    @default(0)
+
+  @@id([officeCode, year])
 }

@@ -1,41 +1,40 @@
 import {
-  Controller, Get, Post, Body, Param, Res, UseGuards, Req,
+    Controller, Get, Post, Body, Param, Res, UseGuards, Req,
 } from '@nestjs/common';
-import { Response, Request } from 'express';
+import { Response } from 'express';
 import { DocumentsService } from './documents.service';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard'; // adjust path
-import { Public } from '../common/public.decorator';   // adjust path
+import { AuthenticatedRequest, JwtAuthGuard } from '../auth/jwt-auth.guard';
 
 @Controller('documents')
 export class DocumentsController {
-  constructor(private svc: DocumentsService) {}
+    constructor(private svc: DocumentsService) { }
 
-  @UseGuards(JwtAuthGuard) @Get()
-  list(@Req() req: Request) {
-    return this.svc.listForUser(req.user.id, req.user.role);
-  }
+    @UseGuards(JwtAuthGuard) @Get()
+    list(@Req() req: AuthenticatedRequest) {
+        return this.svc.listForUser(req.user.sub, req.user.role);
+    }
 
-  @UseGuards(JwtAuthGuard) @Post()
-  create(@Req() req: Request, @Body() dto: any) {
-    return this.svc.create(req.user.id, req.user.role, dto);
-  }
+    @UseGuards(JwtAuthGuard) @Post()
+    create(@Req() req: AuthenticatedRequest, @Body() dto: any) {
+        return this.svc.create(req.user.sub, req.user.role, dto);
+    }
 
-  @UseGuards(JwtAuthGuard) @Post(':id/:action')
-  transition(@Req() req: Request, @Param('id') id: string, @Param('action') action: any) {
-    return this.svc.transition(id, req.user.id, req.user.role, action);
-  }
+    @UseGuards(JwtAuthGuard) @Post(':id/:action')
+    transition(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Param('action') action: any) {
+        return this.svc.transition(id, req.user.sub, req.user.role, action);
+    }
 
-  @UseGuards(JwtAuthGuard) @Get(':id/pdf')
-  async pdf(@Param('id') id: string, @Res() res: Response) {
-    const buf = await this.svc.buildPdf(id);
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="${id}.pdf"`);
-    res.end(buf);
-  }
+    @UseGuards(JwtAuthGuard) @Get(':id/pdf')
+    async pdf(@Param('id') id: string, @Res() res: Response) {
+        const buf = await this.svc.buildPdf(id);
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `inline; filename="${id}.pdf"`);
+        res.end(buf);
+    }
 
-  // Public verification — no auth, no content
-  @Public() @Get('verify/:code')
-  verify(@Param('code') code: string) {
-    return this.svc.verify(code);
-  }
+    // Public verification — no auth needed
+    @Get('verify/:code')
+    verify(@Param('code') code: string) {
+        return this.svc.verify(code);
+    }
 }

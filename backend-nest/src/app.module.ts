@@ -16,6 +16,7 @@ import { GalleryModule } from './gallery/gallery.module';
 import { PaymentsModule } from './payments/payments.module';
 import { QueueModule } from './queues/queue.module';
 import { RateLimitModule } from './common/rate-limit';
+import { DocumentsModule } from './documents/documents.module';
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ import { RateLimitModule } from './common/rate-limit';
     PaymentsModule,
     QueueModule,
     RateLimitModule,
+    DocumentsModule,
     LoggerModule.forRoot({ pinoHttp: { transport: process.env.NODE_ENV === 'development' ? { target: 'pino-pretty' } : undefined } }),
   ],
   controllers: [HealthController],
