@@ -6,26 +6,35 @@ import { DocumentsService } from './documents.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 
 interface AuthRequest extends Request {
-    user: { id: string; role: string; email?: string };
+    user: {
+        sub?: string;    // JWT standard field for user ID
+        id?: string;     // Fallback if guard maps it
+        role: string;
+        email?: string;
+    };
 }
 
 @Controller('documents')
 export class DocumentsController {
     constructor(private svc: DocumentsService) { }
 
+    private getUserId(req: AuthRequest): string {
+        return req.user.sub || req.user.id;
+    }
+
     @UseGuards(JwtAuthGuard) @Get()
     list(@Req() req: AuthRequest) {
-        return this.svc.listForUser(req.user.id, req.user.role);
+        return this.svc.listForUser(this.getUserId(req), req.user.role);
     }
 
     @UseGuards(JwtAuthGuard) @Post()
     create(@Req() req: AuthRequest, @Body() dto: any) {
-        return this.svc.create(req.user.id, req.user.role, dto);
+        return this.svc.create(this.getUserId(req), req.user.role, dto);
     }
 
     @UseGuards(JwtAuthGuard) @Post(':id/:action')
     transition(@Req() req: AuthRequest, @Param('id') id: string, @Param('action') action: any) {
-        return this.svc.transition(id, req.user.id, req.user.role, action);
+        return this.svc.transition(id, this.getUserId(req), req.user.role, action);
     }
 
     @UseGuards(JwtAuthGuard) @Get(':id/pdf')
