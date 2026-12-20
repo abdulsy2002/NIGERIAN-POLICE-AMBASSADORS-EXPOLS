@@ -17,9 +17,12 @@ interface AuthRequest extends Request {
 @Controller('documents')
 export class DocumentsController {
     constructor(private svc: DocumentsService) { }
-
     private getUserId(req: AuthRequest): string {
-        return req.user.sub || req.user.id;
+        const userId = req.user.sub || req.user.id;
+        if (!userId) {
+            throw new Error('User ID not found in request');
+        }
+        return userId;
     }
 
     @UseGuards(JwtAuthGuard) @Get()

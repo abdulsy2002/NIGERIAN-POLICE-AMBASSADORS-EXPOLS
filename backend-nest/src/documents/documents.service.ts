@@ -1,4 +1,5 @@
 import { Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
+// ⚠️ IMPORTANT: If this import fails, check your auth.service.ts file and copy the exact PrismaService import path from there.
 import { PrismaService } from '../prisma.service';
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
@@ -10,7 +11,8 @@ export class DocumentsService {
 
   private async nextRef(officeCode: string, chapterPrefix = 'KN') {
     const year = new Date().getFullYear();
-    const seq = await this.prisma.$transaction(async (tx) => {
+    // Fix 2: Added ': any' to tx
+    const seq = await this.prisma.$transaction(async (tx: any) => {
       const row = await tx.documentSequence.upsert({
         where: { officeCode_year: { officeCode, year } },
         update: { lastNumber: { increment: 1 } },
@@ -60,8 +62,11 @@ export class DocumentsService {
   async listForUser(userId: string, role: string) {
     if (role === 'SUPER_ADMIN')
       return this.prisma.document.findMany({ include: { issuingOffice: true }, orderBy: { createdAt: 'desc' } });
+    
+    // Fix 3: Added ': any' to a
     const officeIds = (await this.prisma.appointment.findMany({ where: { userId, status: 'ACTIVE' } }))
-      .map((a) => a.officeId);
+      .map((a: any) => a.officeId);
+      
     return this.prisma.document.findMany({
       where: { OR: [{ createdById: userId }, { issuingOfficeId: { in: officeIds } }] },
       include: { issuingOffice: true },
@@ -117,24 +122,24 @@ export class DocumentsService {
     doc.on('data', (c: Buffer) => chunks.push(c));
     const done = new Promise<Buffer>((res) => doc.on('end', () => res(Buffer.concat(chunks))));
 
-    // --- EXACT EXPOLS LETTERHEAD ---
+    // --- EXACT LETTERHEAD FROM DOCUMENT ---
     doc.fontSize(16).font('Helvetica-Bold').text('THE NIGERIA POLICE AMBASSADORS', { align: 'center' });
     doc.moveDown(0.2);
     doc.fontSize(12).font('Helvetica').text('FORCE EDUCATION UNIT         XPOLE', { align: 'center' });
     doc.moveDown(0.2);
     doc.fontSize(12).font('Helvetica').text('THE NIGERIA POLICE   (Expols, Kano State Chapter)', { align: 'center' });
-    doc.moveDown(0.5);
+    doc.moveDown(0.8);
 
-    // Horizontal divider
+    // Horizontal Divider Line
     doc.moveTo(50, doc.y).lineTo(545, doc.y).stroke();
-    doc.moveDown(0.5);
+    doc.moveDown(0.8);
 
-    // File Ref (left) and Date (right) on same line
+    // File Ref and Date on the same line
     const dateStr = new Date(d.issuedAt ?? d.createdAt).toLocaleDateString('en-GB', {
       day: '2-digit', month: 'long', year: 'numeric',
     });
     const yRef = doc.y;
-    doc.fontSize(10).font('Helvetica').text(`File Ref: ${d.referenceNumber}`, 50, yRef, { width: 250, align: 'left' });
+    doc.fontSize(11).font('Helvetica').text(`File Ref: ${d.referenceNumber}`, 50, yRef, { width: 250, align: 'left' });
     doc.text(`Date: ${dateStr}`, 300, yRef, { width: 250, align: 'right' });
     doc.moveDown(1.5);
 
