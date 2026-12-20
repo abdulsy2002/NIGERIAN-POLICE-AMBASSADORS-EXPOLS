@@ -10,8 +10,8 @@ export default function Footer() {
             <p className="footer-text">NPAE - National Base. Promoting unity, discipline, and networking among former Police Secondary School students across all 36 states and the FCT.</p>
             <div className="social-icons">
               <a href="https://www.facebook.com/profile.php?id=61564225933835" target="_blank" rel="noopener noreferrer" className="social-icon">f</a>
-              <a href="https://www.instagram.com/npae_national" target="_blank" rel="noopener noreferrer" className="social-icon">ig</a>
-              <a href="https://www.tiktok.com/@npae_national" target="_blank" rel="noopener noreferrer" className="social-icon">tt</a>
+              <a href="https://www.instagram.com/expols__kano__division?igsh=MXJ0MmkzdWNlOWV4Zg==" target="_blank" rel="noopener noreferrer" className="social-icon">ig</a>
+              <a href="https://www.tiktok.com/@expols_kano_chapter?_r=1&_t=ZS-96zPZBuTXjb" target="_blank" rel="noopener noreferrer" className="social-icon">tt</a>
             </div>
           </div>
 

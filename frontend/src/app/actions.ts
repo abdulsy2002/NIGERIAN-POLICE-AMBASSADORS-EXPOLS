@@ -646,15 +646,27 @@ export async function getUserBroadcasts(stateBaseCode?: string, page = 1) {
 }
 
 export async function uploadGalleryImage(formData: FormData) {
+  let nestApi: string | undefined;
   try {
     const token = await getAdminToken();
+    if (!token) return { success: false, error: 'Administrator session required. Please log in.' };
     const body: Record<string, any> = {};
     formData.forEach((value, key) => { body[key] = value; });
     if (typeof body.role === 'string') body.role = body.role.toUpperCase();
-    const response = await fetch(`${getNestApiUrl()}/gallery`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body), cache: 'no-store' });
-    return await response.json();
-  } catch (error: any) {
-    return { success: false, error: error.message };
+    nestApi = getNestApiUrl();
+    const response = await fetch(`${nestApi}/gallery`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+      cache: 'no-store',
+    });
+    const result = await readJsonResponse(response);
+    if (!response.ok) {
+      return { success: false, error: errorMessage(result) };
+    }
+    return result;
+  } catch (error: unknown) {
+    return { success: false, error: formatBackendError(error, 'Failed to upload image.', nestApi) };
   }
 }
 
@@ -948,7 +960,60 @@ export async function verifyResetToken(token: string) {
 }
 
 export async function getAdminUserProfile() {
-  return { success: true, data: {} };
+  let nestApi: string | undefined;
+  try {
+    const token = await getAdminToken();
+    if (!token) return { success: false, error: 'Administrator session required. Please log in.' };
+    const payload = decodeJwtPayload(token);
+    nestApi = getNestApiUrl();
+    const response = await fetch(`${nestApi}/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+    });
+    const result = await readJsonResponse(response);
+    if (!response.ok) {
+      return { success: false, error: errorMessage(result) };
+    }
+    const role = String(result.role || payload?.role || '').toUpperCase();
+    return {
+      success: true,
+      data: {
+        ...result,
+        role,
+        userType: role.toLowerCase(),
+        _id: result.id,
+      },
+    };
+  } catch (error: unknown) {
+    return { success: false, error: formatBackendError(error, 'Unable to load your profile.', nestApi) };
+  }
+}
+
+export async function updateAdminProfile(payload: {
+  phoneNumber?: string;
+  residentialAddress?: string;
+  occupation?: string;
+  passportPhoto?: string;
+  requestedChanges?: Record<string, string>;
+}): Promise<any> {
+  let nestApi: string | undefined;
+  try {
+    const token = await getAdminToken();
+    if (!token) return { success: false, error: 'Administrator session required. Please log in.' };
+    nestApi = getNestApiUrl();
+    const response = await fetch(`${nestApi}/auth/me`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+      cache: 'no-store',
+    });
+    const data = await readJsonResponse(response);
+    return response.ok
+      ? { success: true, data: data.data ?? data, message: data.message || 'Profile updated successfully.' }
+      : { success: false, error: errorMessage(data) };
+  } catch (error: unknown) {
+    return { success: false, error: formatBackendError(error, 'Unable to update profile.', nestApi) };
+  }
 }
 
 export async function submitSupportTicket(formData: FormData) {

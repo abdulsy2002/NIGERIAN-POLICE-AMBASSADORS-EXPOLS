@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -7,6 +7,7 @@ import { validateBase64Upload } from '../common/base64-upload';
 
 @Injectable()
 export class S3StorageService {
+  private readonly logger = new Logger(S3StorageService.name);
   private readonly client: S3Client;
   private readonly bucket: string;
 
@@ -31,8 +32,23 @@ export class S3StorageService {
     const body = Buffer.from(encoded, 'base64');
     const extension = contentType.toLowerCase().split('/')[1];
     const key = `${folder}/${randomUUID()}.${extension}`;
-    await this.client.send(new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: body, ContentType: contentType.toLowerCase() }));
-    return key;
+    try {
+      await this.client.send(
+        new PutObjectCommand({
+          Bucket: this.bucket,
+          Key: key,
+          Body: body,
+          ContentType: contentType.toLowerCase(),
+        }),
+      );
+      return key;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Failed to upload object to bucket "${this.bucket}" (key=${key}): ${message}`);
+      throw new InternalServerErrorException(
+        `Storage upload failed for bucket "${this.bucket}". Verify S3_BUCKET and AWS credentials.`,
+      );
+    }
   }
 
   async signedUrl(key: string) {
