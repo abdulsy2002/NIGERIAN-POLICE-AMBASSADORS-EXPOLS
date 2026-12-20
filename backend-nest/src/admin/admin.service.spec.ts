@@ -5,11 +5,11 @@ import { PrismaService } from '../prisma.service';
 import { AdminService } from './admin.service';
 
 describe('AdminService audit logging', () => {
-  const auditLog = { create: jest.fn() };
+  const auditLog = { create: jest.fn(), findMany: jest.fn().mockResolvedValue([]) };
   const prisma = {
     auditLog,
     user: {
-      findMany: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
       findUnique: jest.fn(),
       count: jest.fn().mockResolvedValue(0),
       groupBy: jest.fn(),
@@ -18,14 +18,20 @@ describe('AdminService audit logging', () => {
       create: jest.fn(),
     },
     refreshSession: { updateMany: jest.fn() },
-    appointment: { updateMany: jest.fn() },
+    appointment: { updateMany: jest.fn(), count: jest.fn().mockResolvedValue(0) },
     $transaction: jest.fn(),
     reunionRegistration: { groupBy: jest.fn() },
     contactMessage: { groupBy: jest.fn() },
-    profileUpdateRequest: { findMany: jest.fn(), findUnique: jest.fn() },
+    profileUpdateRequest: { findMany: jest.fn(), findUnique: jest.fn(), count: jest.fn().mockResolvedValue(0) },
     alumniProfile: { findFirst: jest.fn(), count: jest.fn(), update: jest.fn() },
     ambassadorProfile: { findFirst: jest.fn(), count: jest.fn(), update: jest.fn() },
-    broadcast: { findMany: jest.fn(), create: jest.fn() },
+    broadcast: { findMany: jest.fn(), create: jest.fn(), count: jest.fn().mockResolvedValue(0) },
+    supportTicket: { groupBy: jest.fn().mockResolvedValue([]), findMany: jest.fn().mockResolvedValue([]) },
+    payment: { aggregate: jest.fn().mockResolvedValue({ _count: { _all: 0 }, _sum: { amount: 0 } }), count: jest.fn().mockResolvedValue(0) },
+    galleryImage: { count: jest.fn().mockResolvedValue(0) },
+    boardMember: { count: jest.fn().mockResolvedValue(0) },
+    office: { count: jest.fn().mockResolvedValue(0) },
+    document: { count: jest.fn().mockResolvedValue(0) },
   } as unknown as PrismaService;
   const mail = {} as MailService;
   let service: AdminService;
@@ -79,15 +85,39 @@ describe('AdminService audit logging', () => {
   });
 
   it('builds overview counts without loading member profiles', async () => {
-    const userModel = prisma.user as unknown as { groupBy: jest.Mock; findMany: jest.Mock };
+    const userModel = prisma.user as unknown as { groupBy: jest.Mock; findMany: jest.Mock; count: jest.Mock };
     const reunionModel = prisma.reunionRegistration as unknown as { groupBy: jest.Mock };
     const contactModel = prisma.contactMessage as unknown as { groupBy: jest.Mock };
-    userModel.groupBy.mockResolvedValue([
-      { role: 'ALUMNI', stateBaseCode: 'KNC', stateBaseName: 'Kano Base', _count: { _all: 3 } },
-      { role: 'AMBASSADOR', stateBaseCode: 'KNC', stateBaseName: 'Kano Base', _count: { _all: 2 } },
-    ]);
-    reunionModel.groupBy.mockResolvedValue([{ stateBaseCode: 'KNC', _count: { _all: 4 } }]);
+    const supportModel = prisma.supportTicket as unknown as { groupBy: jest.Mock; findMany: jest.Mock };
+    const paymentModel = prisma.payment as unknown as { aggregate: jest.Mock; count: jest.Mock };
+    const profileReqModel = prisma.profileUpdateRequest as unknown as { count: jest.Mock };
+    const broadcastModel = prisma.broadcast as unknown as { count: jest.Mock };
+    const galleryModel = prisma.galleryImage as unknown as { count: jest.Mock };
+    const appointmentModel = prisma.appointment as unknown as { count: jest.Mock };
+    const officeModel = prisma.office as unknown as { count: jest.Mock };
+    const documentModel = prisma.document as unknown as { count: jest.Mock };
+
+    userModel.groupBy
+      .mockResolvedValueOnce([
+        { role: 'ALUMNI', stateBaseCode: 'KNC', stateBaseName: 'Kano Base', _count: { _all: 3 } },
+        { role: 'AMBASSADOR', stateBaseCode: 'KNC', stateBaseName: 'Kano Base', _count: { _all: 2 } },
+      ])
+      .mockResolvedValueOnce([{ role: 'ALUMNI', _count: { _all: 1 } }]);
+    userModel.count.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+    userModel.findMany.mockResolvedValue([]);
+    reunionModel.groupBy.mockResolvedValue([{ stateBaseCode: 'KNC', paymentStatus: 'paid', _count: { _all: 4 } }]);
     contactModel.groupBy.mockResolvedValue([{ stateBaseCode: 'KNC', _count: { _all: 5 } }]);
+    supportModel.groupBy.mockResolvedValue([{ status: 'open', _count: { _all: 2 } }]);
+    supportModel.findMany.mockResolvedValue([]);
+    paymentModel.aggregate.mockResolvedValue({ _count: { _all: 3 }, _sum: { amount: 15000 } });
+    paymentModel.count.mockResolvedValue(1);
+    profileReqModel.count.mockResolvedValue(2);
+    broadcastModel.count.mockResolvedValue(4);
+    galleryModel.count.mockResolvedValue(7);
+    appointmentModel.count.mockResolvedValue(2);
+    officeModel.count.mockResolvedValue(15);
+    documentModel.count.mockResolvedValueOnce(6).mockResolvedValueOnce(4);
+    auditLog.findMany.mockResolvedValue([]);
 
     await expect(service.getSummary({
       sub: 'admin-1',
@@ -95,17 +125,48 @@ describe('AdminService audit logging', () => {
       role: 'STATE_ADMIN',
       sessionId: 'session-1',
       stateBaseCode: 'KNC',
-    })).resolves.toEqual({
+    })).resolves.toMatchObject({
       alumni: 3,
       ambassadors: 2,
       reunions: 4,
       messages: 5,
-      bases: [{ code: 'KNC', name: 'Kano Base', alumni: 3, ambassadors: 2 }],
+      bases: [{ code: 'KNC', name: 'Kano Base', alumni: 3, ambassadors: 2, reunions: 4, messages: 5 }],
+      operations: {
+        pendingAlumni: 1,
+        pendingAmbassadors: 0,
+        pendingApprovals: 1,
+        pendingProfileRequests: 2,
+        openSupportTickets: 2,
+        resolvedSupportTickets: 0,
+        totalSupportTickets: 2,
+        suspendedMembers: 1,
+        deletedMembers: 0,
+      },
+      payments: {
+        confirmedCount: 3,
+        confirmedAmount: 15000,
+        pendingCount: 1,
+        paidReunions: 4,
+      },
+      engagement: {
+        broadcasts: 4,
+        galleryImages: 7,
+        boardMembers: 0,
+        activeAppointments: 2,
+        offices: 15,
+        admins: 0,
+        documentsTotal: 6,
+        documentsIssued: 4,
+      },
+      scopeCode: 'KNC',
     });
     expect(userModel.groupBy).toHaveBeenCalledWith(expect.objectContaining({
       where: { role: { in: ['ALUMNI', 'AMBASSADOR'] }, memberStatus: 'ACTIVE', stateBaseCode: 'KNC' },
     }));
-    expect(userModel.findMany).not.toHaveBeenCalled();
+    expect(userModel.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      select: expect.not.objectContaining({ alumniProfile: true, ambassadorProfile: true, passwordHash: true }),
+      take: 5,
+    }));
   });
 
   it('updates member status, revokes sessions, and writes an audit event', async () => {

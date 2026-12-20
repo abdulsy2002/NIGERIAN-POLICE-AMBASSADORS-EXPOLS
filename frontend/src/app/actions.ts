@@ -319,21 +319,24 @@ export async function updateBoardAppointmentStatus(id: string, status: 'ACTIVE' 
   return boardManagementFetch(`/appointments/${encodeURIComponent(id)}/status`, 'PATCH', { status });
 }
 
-export async function getAdminSummary() {
+export async function getAdminSummary(stateBaseCode?: string) {
   try {
     const token = await getAdminToken();
     if (!token) return { success: false, message: 'Unauthorized' };
     const nestApi = getNestApiUrl();
-    const response = await fetch(`${nestApi}/admin/summary`, {
+    const query = stateBaseCode && stateBaseCode !== 'ALL'
+      ? `?stateBaseCode=${encodeURIComponent(stateBaseCode)}`
+      : '';
+    const response = await fetch(`${nestApi}/admin/summary${query}`, {
       headers: { Authorization: `Bearer ${token}` },
       cache: 'no-store',
     });
-    const data = await response.json();
+    const data = await readJsonResponse(response);
     return response.ok
       ? { success: true, data }
       : { success: false, message: data.message || 'Unable to load admin summary.' };
-  } catch (error: any) {
-    return { success: false, message: error.message || 'Unable to load admin summary.' };
+  } catch (error: unknown) {
+    return { success: false, message: formatBackendError(error, 'Unable to load admin summary.') };
   }
 }
 

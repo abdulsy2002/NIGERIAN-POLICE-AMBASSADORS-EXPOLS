@@ -63,23 +63,64 @@ export class AdminService {
     throw new BadRequestException('Status must be ACTIVE, SUSPENDED, or DELETED');
   }
 
-  async getSummary(actor: AuthenticatedRequest['user']) {
-    const chapterScope = getChapterReadScope(actor);
-    const memberWhere = {
+  async getSummary(actor: AuthenticatedRequest['user'], requestedCode?: string) {
+    const chapterScope = getChapterReadScope(actor, requestedCode);
+    const memberScopeWhere: Prisma.UserWhereInput = {
       role: { in: [UserRole.ALUMNI, UserRole.AMBASSADOR] },
+      ...(chapterScope ? { stateBaseCode: chapterScope } : this.memberScope(actor)),
+    };
+    const memberWhere: Prisma.UserWhereInput = {
+      ...memberScopeWhere,
       memberStatus: MemberStatus.ACTIVE,
-      ...this.memberScope(actor),
     };
     const chapterWhere = chapterScope ? { stateBaseCode: chapterScope } : undefined;
+    const isStateAdmin = actor.role === 'STATE_ADMIN';
+    const broadcastWhere: Prisma.BroadcastWhereInput | undefined = chapterScope
+      ? { OR: [{ sentTo: 'all' }, { sentTo: 'base', targetBaseCode: chapterScope }] }
+      : undefined;
+    const profileRequestWhere: Prisma.ProfileUpdateRequestWhereInput = {
+      status: 'pending',
+      ...(chapterScope ? { user: { stateBaseCode: chapterScope } } : {}),
+    };
+    const appointmentWhere: Prisma.AppointmentWhereInput = {
+      status: AppointmentStatus.ACTIVE,
+      ...(chapterScope ? { scopeType: 'CHAPTER', stateBaseCode: chapterScope } : {}),
+    };
 
-    const [members, reunions, messages] = await Promise.all([
+    const documentModel = (this.prisma as unknown as {
+      document?: { count: (args?: any) => Promise<number> };
+    }).document;
+
+    const [
+      members,
+      reunions,
+      messages,
+      pendingMembers,
+      suspendedMembers,
+      deletedMembers,
+      pendingProfileRequests,
+      supportTickets,
+      paymentSuccess,
+      paymentPendingCount,
+      broadcasts,
+      galleryImages,
+      boardMembers,
+      activeAppointments,
+      offices,
+      admins,
+      documentsTotal,
+      documentsIssued,
+      recentRegistrations,
+      recentTickets,
+      recentActivity,
+    ] = await Promise.all([
       this.prisma.user.groupBy({
         by: ['role', 'stateBaseCode', 'stateBaseName'],
         where: memberWhere,
         _count: { _all: true },
       }),
       this.prisma.reunionRegistration.groupBy({
-        by: ['stateBaseCode'],
+        by: ['stateBaseCode', 'paymentStatus'],
         where: chapterWhere,
         _count: { _all: true },
       }),
@@ -88,16 +129,125 @@ export class AdminService {
         where: chapterWhere,
         _count: { _all: true },
       }),
+      this.prisma.user.groupBy({
+        by: ['role'],
+        where: { ...memberWhere, isApproved: false },
+        _count: { _all: true },
+      }),
+      this.prisma.user.count({
+        where: { ...memberScopeWhere, memberStatus: MemberStatus.SUSPENDED },
+      }),
+      this.prisma.user.count({
+        where: { ...memberScopeWhere, memberStatus: MemberStatus.DELETED },
+      }),
+      this.prisma.profileUpdateRequest.count({ where: profileRequestWhere }),
+      this.prisma.supportTicket.groupBy({
+        by: ['status'],
+        where: chapterWhere,
+        _count: { _all: true },
+      }),
+      this.prisma.payment.aggregate({
+        where: { ...(chapterWhere || {}), status: 'success' },
+        _count: { _all: true },
+        _sum: { amount: true },
+      }),
+      this.prisma.payment.count({
+        where: { ...(chapterWhere || {}), status: 'pending' },
+      }),
+      this.prisma.broadcast.count({ where: broadcastWhere }),
+      this.prisma.galleryImage.count({ where: chapterWhere }),
+      isStateAdmin ? Promise.resolve(0) : this.prisma.boardMember.count(),
+      this.prisma.appointment.count({ where: appointmentWhere }),
+      this.prisma.office.count(),
+      actor.role === 'SUPER_ADMIN'
+        ? this.prisma.user.count({
+            where: {
+              role: { in: [UserRole.SUPER_ADMIN, UserRole.NATIONAL_ADMIN, UserRole.STATE_ADMIN] },
+              memberStatus: { not: MemberStatus.DELETED },
+            },
+          })
+        : Promise.resolve(0),
+      documentModel
+        ? documentModel.count({ where: chapterScope ? { chapterCode: chapterScope } : undefined }).catch(() => 0)
+        : Promise.resolve(0),
+      documentModel
+        ? documentModel
+            .count({ where: { ...(chapterScope ? { chapterCode: chapterScope } : {}), status: 'ISSUED' } })
+            .catch(() => 0)
+        : Promise.resolve(0),
+      this.prisma.user.findMany({
+        where: memberWhere,
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          role: true,
+          isApproved: true,
+          stateBaseCode: true,
+          stateBaseName: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 5,
+      }),
+      this.prisma.supportTicket.findMany({
+        where: {
+          ...(chapterWhere || {}),
+          status: { in: ['open', 'in-progress'] },
+        },
+        select: {
+          id: true,
+          subject: true,
+          category: true,
+          priority: true,
+          status: true,
+          stateBaseCode: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 4,
+      }),
+      this.prisma.auditLog.findMany({
+        where: isStateAdmin ? { actorId: actor.sub } : {},
+        select: {
+          id: true,
+          action: true,
+          actorEmail: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 6,
+      }),
     ]);
 
-    const bases = new Map<string, { code: string; name: string; alumni: number; ambassadors: number }>();
+    const bases = new Map<
+      string,
+      { code: string; name: string; alumni: number; ambassadors: number; reunions: number; messages: number }
+    >();
+    const ensureBase = (code: string, name?: string | null) => {
+      const existing = bases.get(code);
+      if (existing) {
+        if (name && existing.name === code) existing.name = name;
+        return existing;
+      }
+      const created = {
+        code,
+        name: name || (code === 'NAT' ? 'National' : code),
+        alumni: 0,
+        ambassadors: 0,
+        reunions: 0,
+        messages: 0,
+      };
+      bases.set(code, created);
+      return created;
+    };
+
     let alumni = 0;
     let ambassadors = 0;
     for (const memberGroup of members) {
       const count = typeof memberGroup._count === 'object' ? memberGroup._count._all ?? 0 : 0;
       const code = memberGroup.stateBaseCode || 'NAT';
-      const name = memberGroup.stateBaseName || (code === 'NAT' ? 'National' : code);
-      const base = bases.get(code) || { code, name, alumni: 0, ambassadors: 0 };
+      const base = ensureBase(code, memberGroup.stateBaseName);
       if (memberGroup.role === 'ALUMNI') {
         alumni += count;
         base.alumni += count;
@@ -105,15 +255,85 @@ export class AdminService {
         ambassadors += count;
         base.ambassadors += count;
       }
-      bases.set(code, base);
+    }
+
+    let reunionTotal = 0;
+    let paidReunions = 0;
+    for (const group of reunions) {
+      const count = group._count?._all ?? 0;
+      reunionTotal += count;
+      if (group.paymentStatus === 'paid') paidReunions += count;
+      const code = group.stateBaseCode || 'NAT';
+      ensureBase(code).reunions += count;
+    }
+
+    let messageTotal = 0;
+    for (const group of messages) {
+      const count = group._count?._all ?? 0;
+      messageTotal += count;
+      const code = group.stateBaseCode || 'NAT';
+      ensureBase(code).messages += count;
+    }
+
+    let pendingAlumni = 0;
+    let pendingAmbassadors = 0;
+    for (const group of pendingMembers) {
+      const count = typeof group._count === 'object' ? group._count._all ?? 0 : 0;
+      if (group.role === UserRole.ALUMNI) pendingAlumni += count;
+      else if (group.role === UserRole.AMBASSADOR) pendingAmbassadors += count;
+    }
+
+    let openSupportTickets = 0;
+    let resolvedSupportTickets = 0;
+    let totalSupportTickets = 0;
+    for (const ticketGroup of supportTickets) {
+      const count = typeof ticketGroup._count === 'object' ? ticketGroup._count._all ?? 0 : 0;
+      totalSupportTickets += count;
+      if (ticketGroup.status === 'open' || ticketGroup.status === 'in-progress') {
+        openSupportTickets += count;
+      } else {
+        resolvedSupportTickets += count;
+      }
     }
 
     return {
       alumni,
       ambassadors,
-      reunions: reunions.reduce((total, group) => total + (group._count?._all ?? 0), 0),
-      messages: messages.reduce((total, group) => total + (group._count?._all ?? 0), 0),
+      reunions: reunionTotal,
+      messages: messageTotal,
       bases: Array.from(bases.values()).sort((a, b) => a.name.localeCompare(b.name)),
+      operations: {
+        pendingAlumni,
+        pendingAmbassadors,
+        pendingApprovals: pendingAlumni + pendingAmbassadors,
+        pendingProfileRequests,
+        openSupportTickets,
+        resolvedSupportTickets,
+        totalSupportTickets,
+        suspendedMembers,
+        deletedMembers,
+      },
+      payments: {
+        confirmedCount: paymentSuccess._count?._all ?? 0,
+        confirmedAmount: paymentSuccess._sum?.amount ?? 0,
+        pendingCount: paymentPendingCount,
+        paidReunions,
+      },
+      engagement: {
+        broadcasts,
+        galleryImages,
+        boardMembers,
+        activeAppointments,
+        offices,
+        admins,
+        documentsTotal,
+        documentsIssued,
+      },
+      recentRegistrations,
+      recentTickets,
+      recentActivity,
+      scopeCode: chapterScope || 'ALL',
+      generatedAt: new Date().toISOString(),
     };
   }
 

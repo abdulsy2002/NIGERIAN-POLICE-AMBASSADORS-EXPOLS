@@ -15,8 +15,11 @@ export class AdminController {
   constructor(private readonly adminService: AdminService) {}
 
   @Get('summary')
-  getSummary(@Req() request: AuthenticatedRequest) {
-    return this.adminService.getSummary(request.user);
+  getSummary(
+    @Req() request: AuthenticatedRequest,
+    @Query('stateBaseCode') stateBaseCode?: string,
+  ) {
+    return this.adminService.getSummary(request.user, stateBaseCode);
   }
 
   @Get('alumni')

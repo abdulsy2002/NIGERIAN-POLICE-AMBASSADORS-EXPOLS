@@ -26,6 +26,7 @@ import DetailViewer from '@/components/DetailViewer';
 import ConfirmAction from '@/components/ConfirmAction';
 import DataTable from '@/components/DataTable';
 import BoardMemberIDCard from '@/components/BoardMemberIDCars';
+import AdminOverview from './AdminOverview';
 import { STATE_BASE_OPTIONS } from '@/lib/stateBaseCodes';
 import { getUploadError, MEMBER_IMAGE_TYPES } from '@/lib/upload-validation';
 
@@ -121,6 +122,7 @@ export default function AdminDashboard() {
   const [data, setData] = useState<any>({ alumni: [], ambassadors: [], reunions: [], messages: [] });
   const [summary, setSummary] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [overviewRefreshing, setOverviewRefreshing] = useState(false);
   const [loadingResource, setLoadingResource] = useState<string | null>(null);
   const [listPages, setListPages] = useState<Record<string, number>>({});
   const [listPagination, setListPagination] = useState<Record<string, any>>({});
@@ -369,11 +371,25 @@ export default function AdminDashboard() {
     }
   };
 
+  const refreshSummary = async (scopeCode = featureScopeCode) => {
+    setOverviewRefreshing(true);
+    const result: any = await getAdminSummary(scopeCode);
+    if (result.success) {
+      setSummary(result.data);
+    } else {
+      setAdminMessage(`Error: ${result.message || 'Unable to load admin summary.'}`);
+    }
+    setOverviewRefreshing(false);
+  };
+
   const handleFeatureScopeChange = async (scopeCode: string) => {
     setFeatureScopeCode(scopeCode);
     const pageResource = activeTab === 'reunion' ? 'reunions' : activeTab === 'messages' ? 'messages' : activeTab;
     setListPages((current) => ({ ...current, [pageResource]: 1 }));
     const settingsScope = scopeCode === 'ALL' ? 'NAT' : scopeCode;
+    if (activeTab === 'overview') {
+      await refreshSummary(scopeCode);
+    }
     if (activeTab === 'reunion' || activeTab === 'messages') {
       await fetchData(scopeCode, activeTab === 'reunion' ? 'reunions' : 'messages', true, 1);
     }
@@ -419,6 +435,9 @@ export default function AdminDashboard() {
 
   const handleTabChange = (tab: ActiveTab) => {
     setActiveTab(tab);
+    if (tab === 'overview') {
+      void refreshSummary(featureScopeCode);
+    }
     const dataResource = tab === 'reunion'
       ? 'reunions'
       : tab === 'alumni' || tab === 'ambassadors' || tab === 'messages'
@@ -750,42 +769,23 @@ export default function AdminDashboard() {
         <div className="content-card">
           {/* Overview Tab */}
           {activeTab === 'overview' && (
-            <div>
-              <h2 className="section-title">
-                📊 {adminRole === 'STATE_ADMIN' ? 'State' : 'National'} Overview Statistics
-              </h2>
-              <div className="stats-grid">
-                <div className="stat-card purple"><span className="stat-icon">👥</span><span className="stat-number">{summary.alumni}</span><span className="stat-label">Active Alumni</span></div>
-                <div className="stat-card pink"><span className="stat-icon">🌟</span><span className="stat-number">{summary.ambassadors}</span><span className="stat-label">Active Ambassadors</span></div>
-                <div className="stat-card cyan"><span className="stat-icon">🎫</span><span className="stat-number">{summary.reunions}</span><span className="stat-label">Reunion Tickets</span></div>
-                <div className="stat-card green"><span className="stat-icon">✉️</span><span className="stat-number">{summary.messages}</span><span className="stat-label">Contact Messages</span></div>
-              </div>
-
-              <h3 style={{ marginTop: '40px', color: '#003366', marginBottom: '20px' }}>📍 Members by Base</h3>
-              <DataTable
-                dataSource={summary.bases.map((base: any) => {
-                  const alumniCount = base.alumni;
-                  const ambCount = base.ambassadors;
-                  return {
-                    key: base.code,
-                    name: base.name,
-                    code: base.code,
-                    alumni: alumniCount,
-                    ambassadors: ambCount,
-                    total: alumniCount + ambCount
-                  };
-                })}
-                rowKey="key"
-                columns={[
-                  { title: 'Base Name', dataIndex: 'name', key: 'name' },
-                  { title: 'Base Code', dataIndex: 'code', key: 'code', render: (text: string) => <span style={{ fontFamily: 'monospace', color: '#6b7280' }}>{text}</span> },
-                  { title: 'Alumni', dataIndex: 'alumni', key: 'alumni' },
-                  { title: 'Ambassadors', dataIndex: 'ambassadors', key: 'ambassadors' },
-                  { title: 'Total Members', dataIndex: 'total', key: 'total', render: (val: number) => <span style={{ fontWeight: 'bold', color: '#003366' }}>{val}</span> }
-                ]}
-                emptyText="No base records found"
-              />
-            </div>
+            <AdminOverview
+              summary={summary}
+              adminRole={adminRole}
+              adminStateBase={adminStateBase}
+              adminStateBaseName={adminStateBaseName}
+              featureScopeCode={featureScopeCode}
+              refreshing={overviewRefreshing}
+              onRefresh={() => void refreshSummary(featureScopeCode)}
+              onSelectTab={handleTabChange}
+              onSelectBaseForMembers={(tab, baseCode) => {
+                const nextBase = baseCode === 'ALL' ? 'all' : baseCode;
+                setSelectedBaseFilter(nextBase);
+                setListPages((current) => ({ ...current, [tab]: 1 }));
+                setActiveTab(tab);
+                void fetchData(nextBase === 'all' ? undefined : nextBase, tab, true, 1, memberSearch, memberStatusFilter);
+              }}
+            />
           )}
 
           {/* Alumni Tab */}
