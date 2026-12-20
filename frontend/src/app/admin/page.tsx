@@ -1847,6 +1847,103 @@ export default function AdminDashboard() {
                   </div>
                 </div>
 
+                <div style={{ padding: '25px', background: '#f8f9fc', borderRadius: '12px', marginBottom: '25px' }}>
+                  <h3 style={{ color: '#003366', marginBottom: '15px' }}>🗓️ Reunion Schedule</h3>
+                  <div style={{ display: 'grid', gap: '15px', marginBottom: '20px' }}>
+                    <input type="text" placeholder="Schedule Title (e.g., Reunion Schedule)" value={reunionSettings.scheduleTitle || ''} onChange={(e) => setReunionSettings({ ...reunionSettings, scheduleTitle: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
+                    <input type="text" placeholder="Schedule Subtitle" value={reunionSettings.scheduleSubtitle || ''} onChange={(e) => setReunionSettings({ ...reunionSettings, scheduleSubtitle: e.target.value })} style={{ padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db' }} />
+                  </div>
+
+                  {([
+                    { key: 'scheduleFriday', label: 'Friday' },
+                    { key: 'scheduleSaturday', label: 'Saturday' },
+                    { key: 'scheduleSunday', label: 'Sunday' },
+                  ] as const).map(({ key, label }) => {
+                    const day = reunionSettings[key] || { date: '', items: [] };
+                    const items = Array.isArray(day.items) ? day.items : [];
+
+                    const updateDay = (nextDay: { date: string; items: any[] }) => {
+                      setReunionSettings({ ...reunionSettings, [key]: nextDay });
+                    };
+
+                    return (
+                      <div key={key} style={{ background: 'white', border: '1px solid #e5e7eb', borderRadius: '10px', padding: '18px', marginBottom: '16px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '14px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                            <strong style={{ color: '#003366', fontSize: '1rem' }}>{label}</strong>
+                            <input
+                              type="text"
+                              placeholder="Date (e.g., Dec 12)"
+                              value={day.date || ''}
+                              onChange={(e) => updateDay({ ...day, date: e.target.value })}
+                              style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #d1d5db', width: '160px' }}
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => updateDay({ ...day, items: [...items, { time: '', title: '', description: '' }] })}
+                            style={{ padding: '8px 14px', background: '#003366', color: 'white', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 600, fontSize: '0.85rem' }}
+                          >
+                            + Add Item
+                          </button>
+                        </div>
+
+                        {items.length === 0 ? (
+                          <p style={{ color: '#6b7280', fontSize: '0.88rem', margin: 0 }}>No schedule items for {label} yet.</p>
+                        ) : (
+                          <div style={{ display: 'grid', gap: '10px' }}>
+                            {items.map((item: any, idx: number) => (
+                              <div key={idx} style={{ display: 'grid', gridTemplateColumns: '130px 1fr 1.5fr auto', gap: '10px', alignItems: 'center' }}>
+                                <input
+                                  type="text"
+                                  placeholder="Time"
+                                  value={item.time || ''}
+                                  onChange={(e) => {
+                                    const next = [...items];
+                                    next[idx] = { ...item, time: e.target.value };
+                                    updateDay({ ...day, items: next });
+                                  }}
+                                  style={{ padding: '8px 10px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+                                />
+                                <input
+                                  type="text"
+                                  placeholder="Event Title"
+                                  value={item.title || ''}
+                                  onChange={(e) => {
+                                    const next = [...items];
+                                    next[idx] = { ...item, title: e.target.value };
+                                    updateDay({ ...day, items: next });
+                                  }}
+                                  style={{ padding: '8px 10px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+                                />
+                                <input
+                                  type="text"
+                                  placeholder="Description"
+                                  value={item.description || ''}
+                                  onChange={(e) => {
+                                    const next = [...items];
+                                    next[idx] = { ...item, description: e.target.value };
+                                    updateDay({ ...day, items: next });
+                                  }}
+                                  style={{ padding: '8px 10px', borderRadius: '6px', border: '1px solid #d1d5db' }}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => updateDay({ ...day, items: items.filter((_: any, i: number) => i !== idx) })}
+                                  style={{ padding: '8px 12px', background: '#fee2e2', color: '#b91c1c', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 600 }}
+                                  title="Remove item"
+                                >
+                                  ✕
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
                 <button type="submit" disabled={reunionSettingsLoading} className="btn btn-approve" style={{ padding: '14px 28px', opacity: reunionSettingsLoading ? 0.7 : 1 }}>
                   {reunionSettingsLoading ? 'Saving...' : '💾 Save All Changes'}
                 </button>
