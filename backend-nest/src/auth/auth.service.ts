@@ -179,30 +179,57 @@ export class AuthService {
     };
 
     const result = await this.prisma.$transaction(async (tx) => {
-      const user = await tx.user.findUnique({ where: { id: userId }, select: { id: true, role: true } });
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          role: true,
+          alumniProfile: { select: { id: true } },
+          ambassadorProfile: { select: { id: true } },
+        },
+      });
       if (!user) throw new NotFoundException('User not found');
-      if (user.role !== 'ALUMNI' && user.role !== 'AMBASSADOR') {
-        throw new BadRequestException('Administrator profiles cannot be edited here');
-      }
+      const isAdminRole = ['SUPER_ADMIN', 'NATIONAL_ADMIN', 'STATE_ADMIN'].includes(user.role);
       if (requestedChanges?.schoolAttended && user.role !== 'ALUMNI') {
         throw new BadRequestException('Only alumni can request a school attended change');
       }
 
-      if (Object.keys(immediateChanges).length) {
-        await tx.user.update({ where: { id: userId }, data: immediateChanges });
+      const userUpdates: Record<string, unknown> = { ...immediateChanges };
+      if (isAdminRole && requestedChanges) {
+        if (requestedChanges.fullName) userUpdates.fullName = requestedChanges.fullName;
+        if (requestedChanges.email) {
+          const existingEmail = await tx.user.findUnique({
+            where: { email: requestedChanges.email },
+            select: { id: true },
+          });
+          if (existingEmail && existingEmail.id !== userId) {
+            throw new ConflictException('That email address is already in use');
+          }
+          userUpdates.email = requestedChanges.email;
+        }
+      }
+
+      if (Object.keys(userUpdates).length) {
+        await tx.user.update({ where: { id: userId }, data: userUpdates });
       }
 
       if (Object.keys(profileChanges).length) {
-        if (user.role === 'ALUMNI') {
+        if (user.role === 'ALUMNI' || (isAdminRole && user.alumniProfile)) {
           const { occupation, currentOccupation, ...alumniChanges } = profileChanges;
-          if (Object.keys(alumniChanges).length) {
+          const alumniData = {
+            ...alumniChanges,
+            ...(occupation !== undefined || currentOccupation !== undefined
+              ? { currentOccupation: currentOccupation ?? occupation }
+              : {}),
+          };
+          if (Object.keys(alumniData).length) {
             await tx.alumniProfile.upsert({
               where: { userId },
-              create: { userId, ...alumniChanges },
-              update: alumniChanges,
+              create: { userId, ...alumniData },
+              update: alumniData,
             });
           }
-        } else if (user.role === 'AMBASSADOR') {
+        } else if (user.role === 'AMBASSADOR' || (isAdminRole && user.ambassadorProfile)) {
           const ambassadorChanges = {
             ...(profileChanges.residentialAddress !== undefined && { residentialAddress: profileChanges.residentialAddress }),
             ...(profileChanges.passportPhoto !== undefined && { passportPhoto: profileChanges.passportPhoto }),
@@ -215,12 +242,10 @@ export class AuthService {
               update: ambassadorChanges,
             });
           }
-        } else {
-          throw new BadRequestException('Administrator profiles cannot be edited here');
         }
       }
 
-      if (requestedChanges) {
+      if (!isAdminRole && requestedChanges) {
         const existingRequest = await tx.profileUpdateRequest.findFirst({
           where: { userId, status: 'pending' },
           select: { id: true },
