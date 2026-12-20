@@ -6,7 +6,7 @@ import { logoutAdmin } from '@/app/actions';
 import { SideDrawer } from '@/components/SideDrawer';
 import { Menu, LayoutDashboard } from 'lucide-react';
 
-type ActiveTab = 'overview' | 'alumni' | 'ambassadors' | 'reunion' | 'messages' | 'broadcast' | 'gallery' | 'leadership' | 'reunion-settings' | 'audit-logs' | 'manage-admins' | 'board-management' | 'support' | 'payments' | 'payment-settings' | 'profile-requests';
+type ActiveTab = 'overview' | 'alumni' | 'ambassadors' | 'reunion' | 'messages' | 'broadcast' | 'gallery' | 'leadership' | 'reunion-settings' | 'audit-logs' | 'manage-admins' | 'board-management' | 'correspondence' | 'support' | 'payments' | 'payment-settings' | 'profile-requests';
 
 interface AdminNavbarProps {
   activeTab: ActiveTab;
@@ -122,6 +122,10 @@ export default function AdminNavbar({
               🏛️ Board & Access
             </Link>
           )}
+
+          <Link href="/admin/correspondence" onClick={() => setDrawerOpen(false)} className={`admin-nav-btn ${activeTab === 'correspondence' ? 'active' : ''}`} style={{ width: '100%', textAlign: 'left', justifyContent: 'flex-start' }}>
+            📄 Correspondence
+          </Link>
 
           {adminRole === 'SUPER_ADMIN' && (
             <>

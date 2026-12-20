@@ -30,7 +30,7 @@ import AdminOverview from './AdminOverview';
 import { STATE_BASE_OPTIONS } from '@/lib/stateBaseCodes';
 import { getUploadError, MEMBER_IMAGE_TYPES } from '@/lib/upload-validation';
 
-type ActiveTab = 'overview' | 'alumni' | 'ambassadors' | 'reunion' | 'messages' | 'broadcast' | 'gallery' | 'leadership' | 'reunion-settings' | 'audit-logs' | 'manage-admins' | 'board-management' | 'support' | 'payments' | 'payment-settings' | 'profile-requests';
+type ActiveTab = 'overview' | 'alumni' | 'ambassadors' | 'reunion' | 'messages' | 'broadcast' | 'gallery' | 'leadership' | 'reunion-settings' | 'audit-logs' | 'manage-admins' | 'board-management' | 'correspondence' | 'support' | 'payments' | 'payment-settings' | 'profile-requests';
 type MemberStatus = 'ACTIVE' | 'SUSPENDED' | 'DELETED';
 
 function normalizeToCardProps(member: any, type: 'alumni' | 'ambassador'): any {

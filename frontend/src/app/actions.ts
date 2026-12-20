@@ -1217,3 +1217,90 @@ function errorMessage(result: any): string {
   const message = result?.message || result?.error;
   return Array.isArray(message) ? message.join(', ') : message || 'Request failed.';
 }
+
+export async function getCorrespondenceDocuments() {
+  let nestApi: string | undefined;
+  try {
+    const token = await getAdminToken();
+    if (!token) return { success: false, data: [], error: 'Unauthorized' };
+    nestApi = getNestApiUrl();
+    const response = await fetch(`${nestApi}/documents`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+    });
+    const result = await readJsonResponse(response);
+    if (!response.ok) {
+      return { success: false, data: [], error: errorMessage(result) };
+    }
+    return { success: true, data: Array.isArray(result) ? result : [] };
+  } catch (error: unknown) {
+    return {
+      success: false,
+      data: [],
+      error: formatBackendError(error, 'Unable to load correspondence documents.', nestApi),
+    };
+  }
+}
+
+export async function createCorrespondenceDocument(input: {
+  type: 'LETTER' | 'MEMO';
+  issuingOfficeId: string;
+  recipient?: string;
+  subject: string;
+  content: string;
+  fromName: string;
+  status?: 'DRAFT' | 'PENDING';
+}) {
+  let nestApi: string | undefined;
+  try {
+    const token = await getAdminToken();
+    if (!token) return { success: false, error: 'Unauthorized' };
+    nestApi = getNestApiUrl();
+    const response = await fetch(`${nestApi}/documents`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(input),
+      cache: 'no-store',
+    });
+    const result = await readJsonResponse(response);
+    if (!response.ok) {
+      return { success: false, error: errorMessage(result) };
+    }
+    return { success: true, data: result };
+  } catch (error: unknown) {
+    return {
+      success: false,
+      error: formatBackendError(error, 'Unable to create document.', nestApi),
+    };
+  }
+}
+
+export async function transitionCorrespondenceDocument(
+  id: string,
+  action: 'submit' | 'approve' | 'issue' | 'revoke',
+) {
+  let nestApi: string | undefined;
+  try {
+    const token = await getAdminToken();
+    if (!token) return { success: false, error: 'Unauthorized' };
+    nestApi = getNestApiUrl();
+    const response = await fetch(
+      `${nestApi}/documents/${encodeURIComponent(id)}/${encodeURIComponent(action)}`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      },
+    );
+    const result = await readJsonResponse(response);
+    if (!response.ok) {
+      return { success: false, error: errorMessage(result) };
+    }
+    return { success: true, data: result };
+  } catch (error: unknown) {
+    return {
+      success: false,
+      error: formatBackendError(error, 'Unable to update document status.', nestApi),
+    };
+  }
+}

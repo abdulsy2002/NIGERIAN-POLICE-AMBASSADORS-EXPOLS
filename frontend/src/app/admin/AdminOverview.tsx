@@ -1,17 +1,14 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import Link from 'next/link';
 import {
   Activity,
   ArrowUpRight,
   Award,
   BadgeCheck,
-  Building2,
   CheckCircle2,
   Clock,
   CreditCard,
-  FileText,
   FolderCheck,
   GraduationCap,
   Image as ImageIcon,
@@ -43,6 +40,7 @@ export type OverviewActiveTab =
   | 'audit-logs'
   | 'manage-admins'
   | 'board-management'
+  | 'correspondence'
   | 'support'
   | 'payments'
   | 'payment-settings'
@@ -185,7 +183,6 @@ export default function AdminOverview({
 
   const isStateAdmin = adminRole === 'STATE_ADMIN';
   const isSuperAdmin = adminRole === 'SUPER_ADMIN';
-  const canManageBoard = isSuperAdmin || isStateAdmin;
 
   const ops = summary.operations ?? {
     pendingAlumni: 0,
@@ -266,7 +263,6 @@ export default function AdminOverview({
     icon: JSX.Element;
     accent: string;
     tab?: OverviewActiveTab;
-    href?: string;
   }> = [
     {
       id: 'alumni',
@@ -313,15 +309,6 @@ export default function AdminOverview({
       accent: '#0f766e',
       tab: 'gallery',
     },
-    {
-      id: 'board-access',
-      title: 'Board Appointments',
-      value: eng.activeAppointments,
-      subtext: `${eng.offices} configured offices`,
-      icon: <Building2 size={18} />,
-      accent: '#003366',
-      href: canManageBoard ? '/admin/board-management' : undefined,
-    },
     ...(!isStateAdmin
       ? [
           {
@@ -335,15 +322,6 @@ export default function AdminOverview({
           },
         ]
       : []),
-    {
-      id: 'correspondence',
-      title: 'Correspondence',
-      value: eng.documentsTotal,
-      subtext: `${eng.documentsIssued} issued documents`,
-      icon: <FileText size={18} />,
-      accent: '#0f172a',
-      href: '/admin/correspondence',
-    },
     ...(isSuperAdmin
       ? [
           {
@@ -399,14 +377,6 @@ export default function AdminOverview({
             <RefreshCw size={15} className={refreshing ? 'overview-spin' : ''} />
             {refreshing ? 'Refreshing...' : 'Refresh'}
           </button>
-          {canManageBoard && (
-            <Link href="/admin/board-management" className="overview-quick-link">
-              Board &amp; Access <ArrowUpRight size={15} />
-            </Link>
-          )}
-          <Link href="/admin/correspondence" className="overview-quick-link primary">
-            Correspondence <ArrowUpRight size={15} />
-          </Link>
         </div>
       </div>
 
@@ -603,13 +573,6 @@ export default function AdminOverview({
               </>
             );
 
-            if (card.href) {
-              return (
-                <Link key={card.id} href={card.href} className="overview-module-card">
-                  {content}
-                </Link>
-              );
-            }
             if (card.tab) {
               return (
                 <button
